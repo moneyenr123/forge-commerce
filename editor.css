@@ -1,0 +1,100 @@
+.mer-admin{--ink:#fafafa;--muted:#a3a3a3;--line:#303030;--green:#fafafa;--lime:#fafafa;--paper:#0a0a0a;--panel:#141414;--field:#0d0d0d;--hover:#262626;background:var(--paper);color:#ededed}
+.mer-admin ::selection{background:#525252;color:#fff}
+.mer-admin :focus-visible{outline:2px solid #fafafa;outline-offset:3px}
+.mer-side{background:#080808;border-right:1px solid #242424;color:#bdbdbd}
+.mer-brand{color:#fafafa}.mer-brand small{color:#a3a3a3}
+.mer-store{background:#161616;border-color:#303030}.mer-store strong{color:#f3f3f3}.mer-store small{color:#a3a3a3}
+.mer-store-icon{overflow:hidden;background:#242424}.mer-store-icon img,.mer-avatar img{width:100%;height:100%;object-fit:contain;display:block}
+.mer-side nav a{color:#bdbdbd}.mer-side nav a:hover{background:#222222;color:#fff}.mer-side nav a.on{background:#2e2e2e;color:#ffffff}.mer-side nav a.on svg{color:#fafafa}
+.mer-side-bottom span{color:#a3a3a3}.mer-side-bottom a{color:#e1e1e1}.mer-side-bottom a:hover{color:#fafafa}
+.mer-top{background:#111111;color:#a3a3a3;border-color:var(--line)}
+.mer-crumb{color:#fafafa}.mer-slash{color:#737373;margin:0 8px}.mer-avatar{overflow:hidden;background:#2c2c2c;color:#f5f5f5}
+.mer-heading h1,.mer-order-title h1{color:#fafafa}.mer-heading p{color:#a3a3a3}
+.mer-btn{background:#fafafa;color:#0a0a0a;border-color:#fafafa;font-weight:600}.mer-btn:hover{background:#e5e5e5;border-color:#e5e5e5}
+.mer-btn-outline{background:#1c1c1c;color:#ededed;border-color:#3d3d3d}.mer-btn-outline:hover{background:#2c2c2c;border-color:#5c5c5c}
+.mer-link{color:#fafafa}.mer-link:hover{color:#ffffff}
+.mer-panel,.mer-metric{background:var(--panel);border-color:var(--line);box-shadow:none}
+.mer-panel-head h2{color:#fafafa}.mer-metric span{color:#a3a3a3}.mer-metric strong{color:#fafafa}.mer-metric small{color:#a3a3a3}
+.mer-table{color:#ededed}.mer-table th{background:#111111;color:#a3a3a3;border-color:var(--line)}.mer-table td{border-color:#2a2a2a}.mer-table small{color:#a3a3a3}
+.mer-badge{background:#262626;color:#e5e5e5;border-color:#3d3d3d}.mer-badge.green{background:#292929;color:#f5f5f5;border-color:#454545}.mer-badge.amber{background:#292929;color:#e5e5e5;border-color:#525252}
+.mer-empty,.mer-muted{color:#a3a3a3}.mer-note{background:#161616;color:#d4d4d4;border-color:#303030}
+.mer-field{color:#d4d4d4}.mer-field small{color:#a3a3a3}.mer-field input,.mer-field select,.mer-field textarea{color:#ededed;background:var(--field);border-color:#3d3d3d}
+.mer-field input::placeholder,.mer-field textarea::placeholder{color:#8f8f8f;opacity:1}.mer-field input:focus,.mer-field select:focus,.mer-field textarea:focus{outline:2px solid #d4d4d4;outline-offset:1px;border-color:#a3a3a3}
+.mer-admin select{color-scheme:dark}.mer-admin input[type=color]{color-scheme:dark}
+.mer-admin code{background:#171717;color:#e5e5e5}
+.mer-stock-input{background:var(--field);border-color:#3d3d3d;color:#ededed}
+.mer-stock-list>div,.mer-readiness>div,.mer-order-item,.mer-section-list>div{border-color:#2a2a2a}
+.mer-stock-list strong{color:#fafafa}.mer-order-item small{color:#a3a3a3}.mer-order-item img,.mer-product-cell img{background:#222222}
+.mer-check{background:#292929;color:#f5f5f5}.mer-pending{background:#292929;color:#e5e5e5}
+.mer-timeline li{border-color:#3d3d3d}.mer-timeline li:before{border-color:#141414}
+.mer-fulfillment{color:#f5f5f5}.mer-side-bottom a:hover{color:#ffffff}.mer-top a{color:#ededed}
+.mer-order-item strong{color:#fafafa}.mer-panel>p,.mer-panel>small{color:#a3a3a3}
+.mer-stock-list>div,.mer-readiness>div{color:#ededed}
+.mer-content-editor{max-width:none;padding:26px 28px 34px}
+.mer-editor-bar{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:22px}
+.mer-editor-bar h1{font-size:25px;line-height:1.3;letter-spacing:-.035em;font-weight:650;color:#fafafa;margin:0 0 5px}
+.mer-editor-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mer-save-state{display:flex;align-items:center;gap:6px;font-size:11px;color:#a3a3a3}.mer-save-state i{width:6px;height:6px;border-radius:50%;background:#fafafa}.mer-save-state.dirty{color:#e5e5e5}.mer-save-state.dirty i{background:#d4d4d4}
+.mer-device-switch{display:flex;gap:2px;padding:3px;border:1px solid #333333;border-radius:7px;background:#141414;margin-right:5px}
+.mer-device-switch button{display:grid;place-items:center;width:31px;height:29px;border:0;border-radius:4px;background:transparent;color:#a3a3a3;cursor:pointer}
+.mer-device-switch button[aria-pressed=true]{background:#333333;color:#ffffff}
+.mer-editor-layout{display:grid;grid-template-columns:336px minmax(0,1fr);gap:22px;align-items:start}
+.mer-editor-controls{background:#141414;border:1px solid var(--line);border-radius:10px;overflow:hidden;min-width:0}
+.mer-editor-tabs{display:flex;flex-wrap:wrap;gap:4px 15px;padding:13px 17px 0;border-bottom:1px solid var(--line);background:#111111}
+.mer-editor-tabs button{display:flex;align-items:center;gap:6px;border:0;border-bottom:2px solid transparent;background:none;color:#a3a3a3;font:500 11px Inter,Arial,sans-serif;padding:8px 0 11px;cursor:pointer}
+.mer-editor-tabs button:hover{color:#ffffff}.mer-editor-tabs button[aria-current=true]{border-color:#fafafa;color:#fafafa}
+.mer-editor-tabs button span{font-size:9px;border:1px solid #3d3d3d;border-radius:10px;padding:0 5px;line-height:1.6}
+.mer-editor-pane{padding:18px 17px 20px;display:grid;gap:16px}
+.mer-editor-intro h2,.mer-editor-fields h2{font-size:13px;font-weight:600;color:#fafafa;margin:0 0 5px}
+.mer-editor-intro p{font-size:11px;line-height:1.7;color:#a3a3a3;margin:0}
+.mer-section-order{list-style:none;padding:0;margin:0;border:1px solid #2a2a2a;border-radius:7px;overflow:hidden}
+.mer-section-order li{display:flex;align-items:center;gap:3px;border-bottom:1px solid #2a2a2a;background:#111111;padding:0 7px 0 0}
+.mer-section-order li:last-child{border:0}.mer-section-order li.on{background:#262626}
+.mer-section-select{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:39px;padding:7px 6px 7px 12px;border:0;background:transparent;color:#e5e5e5;font:500 11px Inter,Arial,sans-serif;text-align:left;cursor:pointer}
+.mer-section-select span{font-size:9px;color:#a3a3a3;font-variant-numeric:tabular-nums}.mer-section-select strong{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mer-icon-action{display:inline-grid;place-items:center;width:26px;height:28px;padding:0;border:0;border-radius:4px;background:transparent;color:#a3a3a3;cursor:pointer;flex:none}
+.mer-icon-action:hover{background:#303030;color:#ffffff}.mer-icon-action:disabled{opacity:.25;cursor:default}
+.mer-toggle{display:inline-flex;align-items:center;flex:none;width:27px;height:16px;padding:2px;border:1px solid #525252;border-radius:12px;background:#0d0d0d;cursor:pointer}
+.mer-toggle span{width:10px;height:10px;border-radius:50%;background:#a3a3a3;transition:transform .15s}
+.mer-toggle.on{background:#fafafa;border-color:#fafafa;justify-content:flex-end}.mer-toggle.on span{background:#0a0a0a}
+.mer-editor-fields{display:grid;gap:13px;border-top:1px solid var(--line);padding-top:17px;min-width:0}
+.mer-editor-fields h2{margin:0}.mer-editor-fields .mer-field{gap:6px}.mer-editor-fields input,.mer-editor-fields textarea{font-size:12px;line-height:1.6;padding:8px 9px}
+.mer-editor-help{font-size:11px;line-height:1.8;color:#a3a3a3;margin:0}.mer-editor-help strong{color:#fafafa;font-weight:500}.mer-editor-help a{color:#fafafa;text-decoration:underline}
+.mer-logo-slot{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid #303030;border-radius:8px;background:#111111}
+.mer-logo-thumb{width:88px;height:66px;flex:none;display:grid;place-items:center;border-radius:5px;background:#080808;border:1px solid #2a2a2a;overflow:hidden}
+.mer-logo-thumb img{width:100%;height:100%;object-fit:contain;display:block}
+.mer-logo-slot strong{display:block;font-size:11px;font-weight:500;color:#fafafa}.mer-logo-slot small{display:block;font-size:10px;line-height:1.65;color:#a3a3a3;margin-top:3px}
+.mer-logo-actions{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin-top:9px}.mer-logo-actions .mer-btn{min-height:29px;font-size:10px;padding:0 8px}
+.mer-logo-actions .mer-link{font-size:10px}
+.mer-announcement-list{display:grid;gap:10px}.mer-announcement{padding:10px;border:1px solid #303030;border-radius:7px;background:#111111}
+.mer-announcement-head{display:flex;align-items:center;gap:8px;margin-bottom:7px}.mer-announcement-head strong{font-size:11px;font-weight:500;margin-right:auto}
+.mer-announcement textarea{width:100%;min-width:0;border:1px solid #3d3d3d;border-radius:5px;background:#0d0d0d;color:#ededed;font:12px Inter,Arial,sans-serif;line-height:1.6;padding:7px 8px;resize:vertical}
+.mer-announcement small{display:block;text-align:right;font-size:9px;color:#a3a3a3;margin-top:4px}
+.mer-palettes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.mer-palettes button{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;background:#111111;border:1px solid #333333;border-radius:6px;padding:7px 4px;color:#bdbdbd;font:10px Inter,Arial,sans-serif;cursor:pointer}
+.mer-palettes button[aria-pressed=true]{border-color:#fafafa;color:#fafafa}
+.mer-palette-swatch{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;height:29px;border-radius:3px;margin-bottom:1px}
+.mer-palette-swatch i{display:block;width:8px;height:8px;border-radius:50%}
+.mer-color-grid{display:grid;grid-template-columns:1fr 1fr;gap:11px 12px}.mer-color-grid>label{display:grid;gap:5px;font-size:10px;color:#bdbdbd}
+.mer-color-input{display:flex;align-items:center;gap:7px;border:1px solid #3d3d3d;border-radius:5px;background:#0d0d0d;padding:4px 6px}
+.mer-color-input input{width:22px;height:22px;border:0;padding:0;background:none;cursor:pointer}.mer-color-input code{font-size:10px;padding:0;background:none;color:#d4d4d4}
+.mer-preview-stage{min-width:0;background:#0d0d0d;border:1px solid #303030;border-radius:10px;overflow:hidden}
+.mer-preview-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;background:#181818;border-bottom:1px solid #303030;color:#bdbdbd;font-size:10px}
+.mer-preview-toolbar>span{display:flex;align-items:center;gap:6px}.mer-preview-toolbar i{font-style:normal;color:#e5e5e5;margin-left:5px}
+.mer-preview-viewport{height:min(76vh,1000px);min-height:540px;overflow:auto;background:#080808;scrollbar-color:#525252 #141414}
+.mer-preview-viewport iframe{display:block;border:0;margin:0 auto;background:#080808;max-width:none}
+.mer-preview-stage.mobile .mer-preview-viewport{padding:22px 12px;background:#0d0d0d}
+.mer-preview-stage.mobile .mer-preview-viewport iframe{border:1px solid #3d3d3d;border-radius:5px}
+.mer-preview-caption{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:11px 16px;background:#181818;border-top:1px solid #303030;color:#a3a3a3;font-size:10px;line-height:1.6}
+.mer-preview-caption a{display:inline-flex;align-items:center;gap:5px;color:#fafafa;white-space:nowrap}.mer-preview-caption a:hover{color:#ffffff}
+.mer-admin .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:1120px){.mer-editor-layout{grid-template-columns:300px minmax(0,1fr);gap:16px}.mer-content-editor{padding:24px 20px}.mer-editor-bar{align-items:flex-start}.mer-editor-actions{gap:6px}.mer-editor-actions .mer-btn{padding:0 10px}}
+@media(max-width:850px){.mer-editor-layout{grid-template-columns:1fr}.mer-editor-controls{overflow:visible}.mer-editor-bar{flex-wrap:wrap}.mer-editor-actions{width:100%}.mer-device-switch{margin-right:auto}.mer-preview-viewport{height:70vh}.mer-editor-tabs{gap:4px 20px}}
+@media(max-width:660px){.mer-admin{display:block}.mer-content-editor{padding:22px 16px}.mer-editor-bar h1{font-size:23px}.mer-editor-actions .mer-btn{min-height:36px}.mer-editor-tabs{gap:4px 16px;padding-left:14px;padding-right:14px}.mer-editor-pane{padding:17px 14px 19px}.mer-preview-toolbar{padding:11px 12px}.mer-preview-toolbar i{display:none}.mer-preview-caption{padding:11px 12px}.mer-preview-stage.mobile .mer-preview-viewport{padding:14px 8px}.mer-toggle{width:32px;height:19px}.mer-toggle span{width:13px;height:13px}.mer-icon-action{width:32px;height:32px}.mer-section-select{min-height:41px}.mer-editor-tabs button{padding-top:9px;padding-bottom:10px}}
+@media(prefers-reduced-motion:reduce){.mer-toggle span{transition:none}}
+@media print{.mer-admin{background:#fff;color:#111}.mer-panel,.mer-metric{background:#fff;color:#111}.mer-heading h1,.mer-metric strong,.mer-panel-head h2{color:#111}}
+
+.mer-mark{background:#fafafa;color:#0a0a0a}
+.mer-gate{display:grid;place-items:center;padding:32px 20px}.mer-gate>p{color:#a3a3a3}.mer-gate>a{color:#fafafa;text-decoration:underline}
+.mer-login{width:min(100%,410px);padding:34px;background:#141414;border:1px solid #303030;border-radius:12px;display:grid;gap:18px}.mer-login .mer-brand{padding:0}.mer-login h1{font-size:28px;letter-spacing:-.03em;margin:4px 0 -12px}.mer-login p{margin:0;color:#a3a3a3}.mer-login [role=alert]{color:#fafafa;font-size:12px}.mer-login .mer-btn{min-height:42px;cursor:pointer}.mer-login .mer-link{text-align:center;font-size:12px;text-decoration:underline}
+.mer-top .mer-btn-outline{min-height:32px;padding:6px 12px;font-size:11px;cursor:pointer}
