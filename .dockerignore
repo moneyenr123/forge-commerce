@@ -4,7 +4,8 @@
 preview.env
 node_modules
 dist
-data
+data/store.json
+data/uploads
 uploads
 tests
 scripts
