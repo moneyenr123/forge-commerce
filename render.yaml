@@ -1,0 +1,25 @@
+# Render Blueprint: one paid web service with a persistent disk.
+# Create the service from this file, then fill the two secret prompts in the dashboard.
+services:
+  - type: web
+    name: forge-commerce
+    runtime: docker
+    plan: starter
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    numInstances: 1
+    autoDeployTrigger: off
+    envVars:
+      - key: FORGE_ADMIN_USER
+        value: admin
+      - key: FORGE_ADMIN_PASSWORD_HASH
+        sync: false
+      - key: FORGE_SESSION_SECRET
+        sync: false
+    disk:
+      name: forge-data
+      mountPath: /var/data
+      sizeGB: 1
+

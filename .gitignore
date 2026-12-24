@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data/
+uploads/
+.env
+.env.*
+!.env.example
+preview.env
+*.log
+*.tmp
+.DS_Store
+
