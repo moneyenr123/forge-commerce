@@ -1,6 +1,8 @@
 node_modules/
 dist/
-data/
+data/*
+!data/forge-catalog.json
+!data/forge-inventory.json
 uploads/
 .env
 .env.*

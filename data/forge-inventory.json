@@ -1,0 +1,6 @@
+{
+  "status": "historical_unverified",
+  "source": "Owner's migration brief; not a live Shopify inventory read.",
+  "quantities": {"forge-spray": 5, "forge-powder": 9, "forge-clay": 7, "forge-routine-3": 5},
+  "note": "The complimentary reviewer order #1003 is already accounted for in the brief and is not deducted again."
+}

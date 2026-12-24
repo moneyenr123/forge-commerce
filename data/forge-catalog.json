@@ -1,0 +1,26 @@
+{
+  "capturedAt": "2026-12-24T14:23:00.000Z",
+  "source": "https://forgehaircare.store/products.json?limit=250",
+  "products": [
+    {
+      "id": "forge-routine-3", "handle": "the-3-piece-matte-texture-routine-bundle", "title": "The 3-Piece Matte Texture Routine Bundle", "displayTitle": "THE 3-PIECE MATTE TEXTURE ROUTINE BUNDLE", "price": 25.99, "size": "One of each", "fragrance": "Midnight Obsidian", "kind": "bundle", "status": "active", "featured": true, "description": "Build lift and matte texture in three steps. For short hair that falls flat or needs more definition. Get all three FORGE styling essentials in one kit and save $6.98 compared with buying them separately at regular prices.", "instructions": "Prep towel-dried hair with Sea Salt Spray (90 mL). Once dry, work Texture Powder (25 g) into the roots. Finish with a small amount of Styling Clay (80 g) to shape and hold.", "ingredients": "", "components": [{"productId":"forge-spray","quantity":1},{"productId":"forge-powder","quantity":1},{"productId":"forge-clay","quantity":1}],
+      "images": ["/forge/products/routine-1.png", "/forge/products/routine-2.png", "/forge/products/routine-3.png", "/forge/products/routine-4.png"], "imageLabels": ["Charcoal slate", "Concrete", "Oak", "White tile"]
+    },
+    {
+      "id": "forge-duo-2", "handle": "forge-pick-any-2-bundle", "title": "FORGE Pick Any 2 Bundle", "displayTitle": "FORGE PICK ANY 2 BUNDLE", "price": 21.98, "size": "Two products", "fragrance": "Midnight Obsidian", "kind": "bundle", "status": "active", "description": "Build your own two-product styling kit. Choose Sea Salt Spray for texture, Clay for matte definition, or Texture Powder for lift at the roots. Mix two or double up on a favorite.\n\nSea Salt Spray: 90 mL\nStyling Clay: 80 g\nTexture Powder: 25 g", "instructions": "", "ingredients": "", "options": ["Sea Salt Spray", "Clay", "Texture Powder"],
+      "images": ["/forge/products/duo-1.png", "/forge/products/duo-2.png", "/forge/products/duo-3.png"], "imageLabels": ["Spray & Clay · Charcoal slate", "Spray & Powder · Limestone", "Powder & Clay · Concrete"]
+    },
+    {
+      "id": "forge-spray", "handle": "forge-sea-salt-pre-styling-spray-6-fl-oz", "title": "FORGE Sea Salt Pre-Styling Spray (90 mL)", "displayTitle": "FORGE SEA SALT PRE-STYLING SPRAY (90 ML)", "price": 10.99, "size": "90 mL", "fragrance": "Midnight Obsidian", "kind": "product", "status": "active", "description": "Get grip before you style. A lightweight pre-styler that adds loose texture and separation without locking your hair into place. Use it alone for a relaxed finish or before powder and clay.", "instructions": "Mist through towel-dried hair. Blow-dry while lifting at the roots, or scrunch and air-dry.", "ingredients": "Ethanol, water, silica, magnesium lithium silicate, polydimethylsiloxane, sea salt, butanediol, Polygonum multiflorum extract, Opuntia dillenii extract, Avena sativa bran extract, Ophiopogon japonicus extract, fragrance.",
+      "images": ["/forge/products/spray-1.png", "/forge/products/spray-2.png", "/forge/products/spray-3.png", "/forge/products/spray-4.png"], "imageLabels": ["Charcoal slate", "Concrete", "Oak", "White tile"]
+    },
+    {
+      "id": "forge-powder", "handle": "forge-hair-texture-powder", "title": "FORGE Hair Texture Powder", "displayTitle": "FORGE HAIR TEXTURE POWDER", "price": 10.99, "size": "25 g", "fragrance": "Midnight Obsidian", "kind": "product", "status": "active", "description": "Lift flat roots without adding shine. This lightweight powder adds volume where hair lies flat and gives short styles a matte, finger-styled finish.\n\nBefore first use: Remove the clear protective film from the Texture Powder dispenser. The film can be hard to see.", "instructions": "Dust a little onto dry roots, work it in with your fingertips, and lift. Start small; add more only where you want volume.", "ingredients": "Cornstarch, silica, starch octenyl aluminum succinate, essence (fragrance).",
+      "images": ["/forge/products/powder-1.png", "/forge/products/powder-2.png", "/forge/products/powder-3.png", "/forge/products/powder-4.png"], "imageLabels": ["Charcoal slate", "Concrete", "Oak", "White tile"]
+    },
+    {
+      "id": "forge-clay", "handle": "forge-extra-firm-styling-clay-80g", "title": "FORGE Styling Clay (80g)", "displayTitle": "FORGE STYLING CLAY (80G)", "price": 10.99, "size": "80 g", "fragrance": "Midnight Obsidian", "kind": "product", "status": "active", "description": "Extra-firm hold. Natural matte finish. Shape textured crops and fringes without a glossy finish. The water-soluble clay washes out with water.", "instructions": "Warm a small amount between your palms, then work it through dry or towel-dried hair. Add a little more where you want definition.", "ingredients": "Water, mica, cetearyl alcohol, beeswax, red iron oxide pigment, titanium dioxide, fragrance.",
+      "images": ["/forge/products/clay-1.png", "/forge/products/clay-2.png", "/forge/products/clay-3.png", "/forge/products/clay-4.png"], "imageLabels": ["Charcoal slate", "Concrete", "Oak", "White tile"]
+    }
+  ]
+}
