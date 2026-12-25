@@ -12,7 +12,8 @@ export function parcelFor(state, lines) {
     const units = p.kind === 'bundle' ? (p.components || []).reduce((n, c) => n + c.quantity, 0) : 1;
     weightOz += (p.shipping?.weightOz || defaults.weightOz) * units * line.quantity;
   }
-  return { length: defaults.length, width: defaults.width, height: defaults.height, weight_oz: Math.max(1, Math.ceil(weightOz)) };
+  const weight = Math.max(1, Math.ceil(weightOz));
+  return { length: defaults.length, width: defaults.width, height: defaults.height, weight, weight_oz: weight };
 }
 export function shippingAddress(input) {
   const clean = (v, max) => typeof v === 'string' ? v.trim().slice(0, max) : '';

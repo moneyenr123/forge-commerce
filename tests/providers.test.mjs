@@ -35,7 +35,7 @@ test('EasyPost quotes only USPS Ground Advantage and uses estimated parcel weigh
   const { state, calls, providers } = fixture(); state.settings.parcel.weightOz = 7;
   const rates = await providers.rates({ settings: state.settings, products: state.products, lines: [{ productId: 'forge-spray', quantity: 2 }], address });
   assert.equal(rates.length, 1); assert.equal(rates[0].amount, 633); assert.equal(rates[0].deliveryDays, 2);
-  assert.equal(calls[0].body.shipment.parcel.weight_oz, 14); assert.equal(calls[0].body.shipment.to_address.state, 'CT');
+  assert.equal(calls[0].body.shipment.parcel.weight, 14); assert.equal(calls[0].body.shipment.parcel.weight_oz, 14); assert.equal(calls[0].body.shipment.to_address.state, 'CT');
   assert.equal(parcelFor(state, [{ productId: 'forge-routine-3', quantity: 2 }]).weight_oz, 42);
   assert.equal(shippingLabel(rates[0]), 'USPS Ground Advantage · 2 business days est.');
   assert.throws(() => customerAddress({ ...address, region: 'California' }), /complete U.S./);
