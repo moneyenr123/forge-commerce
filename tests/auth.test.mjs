@@ -79,9 +79,9 @@ test('public state and receipts omit private commerce data', () => {
   state.carts = [{ email: 'private@example.com', items: [] }];
   state.events = [{ type: 'private-event' }];
   const pub = publicState(state);
-  assert.deepEqual(Object.keys(pub).sort(), ['discounts', 'products', 'settings', 'version']);
+  assert.deepEqual(Object.keys(pub).sort(), ['checkout', 'discounts', 'products', 'settings', 'version']);
   assert.equal(pub.products.some(p => p.id === state.products[0].id), false);
-  assert.deepEqual(pub.settings.integrations, { stripe: true });
+  assert.deepEqual(pub.settings.integrations, { stripe: true, shipping: false, email: false });
   assert.equal(JSON.stringify(pub).includes('private@example.com'), false);
   assert.equal(JSON.stringify(pub).includes('sk_private'), false);
   assert.equal(JSON.stringify(pub).includes('pi_private'), false);

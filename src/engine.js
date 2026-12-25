@@ -72,7 +72,7 @@ function deduct(state, productId, quantity) {
   if (p.stock < quantity) throw Error(`${p.title} does not have enough stock.`);
   p.stock -= quantity;
 }
-export function placeOrder(state, input) {
+export function placeOrder(state, input, options = {}) {
   const items = validateCart(state, input.lines);
   const quote = totals(state, input.lines, input.code, input.shippingMethod || 'ground');
   const email = String(input.email || '').trim().toLowerCase();
@@ -82,10 +82,16 @@ export function placeOrder(state, input) {
   let customer = state.customers.find(c => c.email === email);
   if (!customer) { customer = { id: uid('customer'), email, name: input.name.trim(), orders: 0, spent: 0, createdAt: Date.now() }; state.customers.push(customer); }
   const number = 1000 + state.orders.length + 1;
-  const order = { id: uid('order'), number, date: Date.now(), email, customerId: customer.id, name: input.name.trim(), address: { address1: input.address1.trim(), address2: input.address2?.trim() || '', city: input.city.trim(), region: input.region.trim(), zip: input.zip, country: 'United States' }, items, ...quote, paymentStatus: 'paid', status: 'open', shippingMethod: input.shippingMethod || 'ground', paymentRef: 'test_' + uid('pay'), fulfillments: [], refunds: [], events: [{ date: Date.now(), text: 'Order placed', detail: 'Test payment · no funds transferred' }] };
-  state.orders.unshift(order); customer.orders++; customer.spent += order.total;
-  if (quote.discountId) { const d = state.discounts.find(x => x.id === quote.discountId); d.used++; if (d.affiliate) { const a = state.affiliates.find(x => x.code === d.code); a.orders++; a.commissionCents += Math.round(quote.subtotal * a.commission / 100); } }
-  state.events.unshift({ id: uid('event'), date: Date.now(), type: 'order_created', orderId: order.id, cents: order.total });
+  const live = options.paymentProvider === 'stripe';
+  const shipping = options.shippingQuote ? options.shippingQuote.amount : quote.shipping;
+  const total = quote.subtotal - quote.discount + shipping + quote.tax;
+  const order = { id: uid('order'), number, date: Date.now(), email, customerId: customer.id, name: input.name.trim(), address: { address1: input.address1.trim(), address2: input.address2?.trim() || '', city: input.city.trim(), region: input.region.trim(), zip: input.zip, country: 'United States' }, items, ...quote, ...(options.shippingQuote ? { shipping, shippingQuote: options.shippingQuote, shippingMethod: 'USPS Ground Advantage' } : {}), total, paymentStatus: live ? 'pending' : 'paid', status: live ? 'pending' : 'open', paymentProvider: live ? 'stripe' : 'test', paymentRef: live ? '' : 'test_' + uid('pay'), fulfillments: [], refunds: [], events: [{ date: Date.now(), text: live ? 'Checkout started' : 'Order placed', detail: live ? 'Awaiting Stripe payment confirmation' : 'Test payment · no funds transferred' }] };
+  state.orders.unshift(order);
+  if (!live) {
+    customer.orders++; customer.spent += order.total;
+    if (quote.discountId) { const d = state.discounts.find(x => x.id === quote.discountId); d.used++; if (d.affiliate) { const a = state.affiliates.find(x => x.code === d.code); a.orders++; a.commissionCents += Math.round(quote.subtotal * a.commission / 100); } }
+    state.events.unshift({ id: uid('event'), date: Date.now(), type: 'order_created', orderId: order.id, cents: order.total });
+  }
   state.carts = state.carts.filter(c => c.id !== input.cartId);
   return order;
 }
@@ -95,7 +101,7 @@ export function refundOrder(state, id, amountCents, restock = true) {
   if (!Number.isInteger(amountCents) || amountCents <= 0 || amountCents > o.total - already) throw Error('Enter a valid refund amount.');
   if (restock && amountCents === o.total - already) for (const item of o.items) for (const c of item.components.length ? item.components : [{ productId: item.productId, quantity: 1 }]) deduct(state, c.productId, -c.quantity * item.quantity);
   o.refunds.push({ id: uid('refund'), amount: amountCents, restock, date: Date.now() }); o.paymentStatus = already + amountCents >= o.total ? 'refunded' : 'partially_refunded';
-  o.events.unshift({ date: Date.now(), text: 'Refund recorded', detail: money(amountCents) + ' · test payment' });
+  o.events.unshift({ date: Date.now(), text: 'Refund recorded', detail: money(amountCents) + (o.paymentProvider === 'stripe' ? ' · Stripe' : ' · test payment') });
   state.events.unshift({ id: uid('event'), date: Date.now(), type: 'refund', orderId: id, cents: -amountCents });
 }
 export function fulfillOrder(state, id, tracking, carrier = 'USPS') {
@@ -104,9 +110,10 @@ export function fulfillOrder(state, id, tracking, carrier = 'USPS') {
   if (!tracking.trim()) throw Error('Enter a tracking number.');
   o.fulfillments.push({ id: uid('fulfillment'), tracking: tracking.trim(), carrier, date: Date.now() }); o.status = 'fulfilled';
   o.events.unshift({ date: Date.now(), text: 'Order fulfilled', detail: carrier + ' · ' + tracking.trim() });
+  if (o.paymentProvider === 'stripe') o.notifications = { ...o.notifications, shipped: { status: 'pending' } };
 }
 export function metrics(state) {
-  const paid = state.orders.filter(o => o.paymentStatus !== 'refunded');
+  const paid = state.orders.filter(o => o.paymentStatus !== 'refunded' && o.paymentStatus !== 'pending');
   const sales = paid.reduce((s, o) => s + o.total - o.refunds.reduce((a, r) => a + r.amount, 0), 0);
   return { orders: paid.length, sales, average: paid.length ? Math.round(sales / paid.length) : 0, customers: state.customers.length, subscribers: state.subscribers.length, lowStock: state.products.filter(p => p.kind !== 'bundle' && p.stock <= 3).map(p => ({ id: p.id, title: p.title, stock: p.stock })), bundleStock: productStock(state, 'forge-routine-3') };
 }

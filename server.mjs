@@ -6,6 +6,9 @@ import { seed, placeOrder, refundOrder, fulfillOrder, totals, productStock, vali
 import { LOGO_TYPES, MAX_LOGO_BYTES, normalizeSettings } from './src/website.js';
 import { createAuth } from './src/auth.js';
 import { publicOrder, publicState } from './src/public.js';
+import { createProviders } from './src/providers.js';
+import { createPayments } from './src/payments.js';
+import { customerAddress, emailAddress, rateSnapshot } from './src/commerce.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.MERIDIAN_DATA_DIR || path.join(root, 'data');
 const file = path.join(dataDir, 'store.json');
@@ -13,8 +16,25 @@ fs.mkdirSync(dataDir, { recursive: true });
 let state;
 try { state = JSON.parse(fs.readFileSync(file, 'utf8')); state.settings = normalizeSettings(state.settings); } catch { state = seed(); }
 const save = () => { fs.mkdirSync(dataDir, { recursive: true }); const temp = file + '.tmp'; fs.writeFileSync(temp, JSON.stringify(state, null, 2), { mode: 0o600 }); fs.renameSync(temp, file); };
+const mutate = fn => { fn(state); save(); };
 const COOKIE = 'forge_admin';
 const auth = createAuth(process.env);
+const providers = createProviders(process.env);
+const payments = createPayments({ getState: () => state, mutate, providers, auth, publicOrder });
+const live = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET && state.settings.integrations.stripe === true);
+const liveShipping = live && providers.shipping;
+const liveEmail = live && providers.email;
+const checkoutKey = (input, scope) => `${scope}:${input.cartId}:${input.email}:${input.code || ''}:${input.shippingMethod}:${input.address1}:${input.address2 || ''}:${input.city}:${input.region}:${input.zip}:${JSON.stringify(input.lines)}`;
+const checkoutError = (res, error, status = 422) => json(res, status, { error: error.message, code: error.code || 'checkout_error' });
+const publicCheckout = order => ({ ...publicOrder(order), receiptToken: auth.receipt(order.id) });
+const checkoutLocks = new Map();
+const checkoutInput = input => ({ ...input, code: String(input.code || '').trim().toUpperCase(), shippingMethod: input.shippingMethod || 'ground', address1: String(input.address1 || '').trim(), address2: String(input.address2 || '').trim(), city: String(input.city || '').trim(), region: String(input.region || '').trim().toUpperCase(), zip: String(input.zip || '').trim() });
+const checkoutLock = async (key, work) => {
+  const prior = checkoutLocks.get(key) || Promise.resolve();
+  const next = prior.catch(() => {}).then(work);
+  checkoutLocks.set(key, next);
+  try { return await next; } finally { if (checkoutLocks.get(key) === next) checkoutLocks.delete(key); }
+};
 if (process.env.NODE_ENV === 'production' && !auth.enabled) throw Error('Production requires FORGE_ADMIN_USER, FORGE_ADMIN_PASSWORD_HASH and FORGE_SESSION_SECRET. Run npm run admin:password.');
 const json = (res, status, data, extra = {}) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra }); res.end(JSON.stringify(data)); };
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json' };
@@ -29,6 +49,14 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
       const url = new URL(req.url, 'http://localhost');
       const route = url.pathname;
       if (route === '/api/health') return json(res, 200, { ok: true, store: state.settings.storeName });
+      if (route === '/api/checkout/config' && req.method === 'GET') return json(res, 200, { live, liveShipping, liveEmail, currency: 'USD', countries: ['US'] });
+      if (route === '/api/webhooks/stripe' && req.method === 'POST') {
+        if (!providers.stripe) return json(res, 503, { error: 'Webhook is not configured.' });
+        const chunks = []; let size = 0;
+        for await (const chunk of req) { size += chunk.length; if (size > 1_000_000) return json(res, 413, { error: 'Webhook body too large.' }); chunks.push(chunk); }
+        const result = await payments.webhook(Buffer.concat(chunks).toString('utf8'), req.headers['stripe-signature']);
+        return json(res, result.status, result.data);
+      }
       if (route === '/api/auth/session' && req.method === 'GET') return json(res, 200, { authenticated: Boolean(auth.verified(req)), enabled: auth.enabled, csrfToken: auth.csrf(req) });
       if (route === '/api/auth/login' && req.method === 'POST') {
         const ip = req.socket.remoteAddress || 'unknown';
@@ -44,9 +72,26 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
         if (req.method !== 'GET' && !auth.csrfValid(req)) { json(res, 403, { error: 'Your admin session changed. Refresh and sign in again.' }); return false; }
         return true;
       };
-      if (route === '/api/state' && req.method === 'GET') return json(res, 200, auth.enabled && auth.verified(req) ? state : publicState(state));
-      if (route === '/api/state' && req.method === 'PUT') { if (!admin()) return; const next = await read(req); if (next.version !== 1 || !Array.isArray(next.products) || !Array.isArray(next.orders) || !next.settings) return json(res, 422, { error: 'Invalid store data' }); state = { ...next, settings: normalizeSettings(next.settings) }; save(); return json(res, 200, { ok: true }); }
-      if (route === '/api/reset' && req.method === 'POST') { if (!admin()) return; state = seed(); save(); return json(res, 200, state); }
+      if (route === '/api/state' && req.method === 'GET') {
+        const full = auth.enabled && auth.verified(req);
+        const data = full ? state : publicState(state);
+        return json(res, 200, { ...data, checkout: { live, shipping: liveShipping, email: liveEmail } });
+      }
+      if (route === '/api/state' && req.method === 'PUT') {
+        if (!admin()) return; const next = await read(req);
+        if (next.version !== 1 || !Array.isArray(next.products) || !Array.isArray(next.orders) || !next.settings) return json(res, 422, { error: 'Invalid store data' });
+        // Admin edits must not revert webhook payments, refunds, or emails in the meantime.
+        const liveOrders = state.orders.filter(o => o.paymentProvider === 'stripe');
+        const ids = new Set(next.orders.map(o => o.id));
+        const merged = [...liveOrders.map(o => { const n = next.orders.find(n => n.id === o.id); return n ? { ...o, ...n, paymentStatus: o.paymentStatus, status: o.status, paymentIntentId: o.paymentIntentId, stripeCheckoutSessionId: o.stripeCheckoutSessionId, stripePaymentStatus: o.stripePaymentStatus, paymentRef: o.paymentRef, paymentUrl: o.paymentUrl, refunds: o.refunds, notifications: o.notifications, events: o.events } : o; }), ...next.orders.filter(o => o.paymentProvider !== 'stripe' && !liveOrders.some(l => l.id === o.id))];
+        const liveProducts = state.products.filter(p => p.kind !== 'bundle');
+        // The admin edits inventory explicitly; only live order reservations are server-owned.
+        const products = next.products.map(p => { const prior = liveProducts.find(l => l.id === p.id); return prior && p.kind !== 'bundle' && p.stock === undefined ? { ...p, stock: prior.stock } : p; });
+        const liveEventKey = e => e.type + ':' + e.orderId + ':' + e.cents;
+        const events = [...state.events.filter(e => e.type === 'order_paid' || e.type === 'refund'), ...(next.events || []).filter(e => e.type !== 'order_paid' && e.type !== 'refund' && !state.events.some(l => liveEventKey(l) === liveEventKey(e)))];
+        state = { ...state, ...next, products, orders: merged, events, settings: normalizeSettings(next.settings) }; save(); return json(res, 200, { ok: true });
+      }
+      if (route === '/api/reset' && req.method === 'POST') { if (!admin()) return; if (state.orders.some(o => o.paymentProvider === 'stripe')) return json(res, 409, { error: 'Live orders exist. Export or archive the store before resetting; reset is available for preview stores without Stripe orders.' }); state = seed(); save(); return json(res, 200, state); }
       if (route === '/api/reset') return json(res, 405, { error: 'Method not allowed' });
       if (route === '/api/uploads/logo' && req.method === 'POST') { if (!admin()) return;
         const chunks = []; let size = 0;
@@ -64,8 +109,47 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
       }
       if (route === '/api/products' && req.method === 'GET') return json(res, 200, { products: state.products.filter(p => p.published).map(p => ({ ...p, available: productStock(state, p.id) })) });
       if (route === '/api/products' && req.method === 'POST') { if (!admin()) return; const input = await read(req); if (!input.title || !Number.isInteger(input.price) || input.price < 0 || !input.handle) return json(res, 422, { error: 'Title, handle and price in cents are required' }); if (state.products.some(p => p.handle === input.handle)) return json(res, 409, { error: 'Handle already exists' }); const p = { id: uid('product'), kind: 'product', status: 'active', published: true, stock: 0, images: [], displayTitle: input.title.toUpperCase(), size: '', fragrance: '', description: '', instructions: '', ingredients: '', components: [], sku: null, ...input }; state.products.push(p); save(); return json(res, 201, p); }
-      if (route === '/api/quote' && req.method === 'POST') { const input = await read(req); return json(res, 200, totals(state, input.lines, input.code, input.shippingMethod)); }
-      if (route === '/api/checkout' && req.method === 'POST') { const input = await read(req); if (state.settings.integrations.stripe) return json(res, 409, { error: 'Live Stripe checkout is not configured in this local build. Use test checkout.' }); const order = placeOrder(state, input); save(); return json(res, 201, { order: { ...publicOrder(order), receiptToken: auth.receipt(order.id) } }); }
+      if (route === '/api/quote' && req.method === 'POST') {
+        const input = await read(req);
+        if (!liveShipping) return json(res, 200, totals(state, input.lines, input.code, input.shippingMethod));
+        try { const quote = totals(state, input.lines, input.code, input.shippingMethod); const rates = await providers.rates({ settings: state.settings, products: state.products, lines: input.lines, address: input.address }); return json(res, 200, { ...quote, shipping: null, total: null, rates }); }
+        catch (e) { return checkoutError(res, e, e.status || 422); }
+      }
+      if (route === '/api/checkout' && req.method === 'POST') {
+        const input = await read(req);
+        if (!live) { try { const order = placeOrder(state, input); save(); return json(res, 201, { order: publicCheckout(order) }); } catch (e) { return checkoutError(res, e); } }
+        try {
+          if (!liveShipping || !liveEmail) throw Error('Live checkout is not ready yet. Please try again shortly.');
+          if (!input.cartId || typeof input.cartId !== 'string' || input.cartId.length > 64) throw Error('Refresh checkout and try again.');
+          const email = emailAddress(input.email); const address = customerAddress(input);
+          const normalized = checkoutInput({ ...input, ...address, email });
+          const scope = checkoutKey(normalized, 'live');
+          return await checkoutLock(scope, async () => {
+            const previous = state.orders.find(o => o.paymentProvider === 'stripe' && o.checkoutKey === scope);
+            if (previous?.paymentRef) return json(res, 200, { order: publicCheckout(previous), url: previous.paymentUrl });
+            const quote = totals(state, normalized.lines, normalized.code, normalized.shippingMethod);
+            const rates = await providers.rates({ settings: state.settings, products: state.products, lines: normalized.lines, address });
+            const rate = rates.find(r => r.id === input.rateId) || (rates.length === 1 ? rates[0] : null);
+            if (!rate) return json(res, 422, { error: 'Choose an available shipping rate.', code: 'rate_required', rates });
+            const shippingQuote = rateSnapshot(rate);
+            if (!Number.isInteger(shippingQuote.amount) || shippingQuote.amount < 0) throw Error('The shipping quote changed. Please refresh your rates.');
+            const order = placeOrder(state, normalized, { shippingQuote, paymentProvider: 'stripe' });
+            order.checkoutKey = scope; order.notifications = { confirmed: { status: 'pending' } };
+            save();
+            try {
+              const session = await providers.createPayment(order, order.id);
+              if (session.amountTotal !== undefined && session.amountTotal !== order.total) throw Error('Your total changed in Stripe. Refresh checkout and try again.');
+              if (!session.id || !/^https:\/\/checkout\.stripe\.com\//.test(session.url || '')) throw Error('Stripe did not return a checkout link. Please try again.');
+              mutate(s => { const o = s.orders.find(o => o.id === order.id); o.paymentRef = session.id; o.paymentUrl = session.url; });
+              return json(res, 201, { order: publicCheckout(order), url: session.url });
+            } catch (e) {
+              // No payment was started. Release the reservation so a corrected retry can create a new session.
+              mutate(s => { s.orders = s.orders.filter(o => o.id !== order.id); for (const item of order.items) for (const c of item.components.length ? item.components : [{ productId: item.productId, quantity: 1 }]) { const p = s.products.find(p => p.id === c.productId); p.stock += c.quantity * item.quantity; } });
+              throw e;
+            }
+          });
+        } catch (e) { return checkoutError(res, e, e.status || 422); }
+      }
       if (route === '/api/carts' && req.method === 'POST') { const input = await read(req); if (!input.id || !Array.isArray(input.lines)) return json(res, 422, { error: 'Cart id and lines required' }); const cart = { id: String(input.id).slice(0, 64), email: input.email || '', lines: input.lines, updatedAt: Date.now() }; state.carts = [...state.carts.filter(c => c.id !== cart.id), cart].slice(-100); save(); return json(res, 200, { ok: true }); }
       if (route === '/api/carts' && req.method === 'GET') { if (!admin()) return; return json(res, 200, { carts: state.carts }); }
       if (route === '/api/subscribers' && req.method === 'POST') { const { email, consent = false } = await read(req); if (!/^\S+@\S+\.\S+$/.test(email || '') || !consent) return json(res, 422, { error: 'Enter a valid email and consent to marketing.' }); if (!state.subscribers.some(s => s.email.toLowerCase() === email.trim().toLowerCase())) state.subscribers.push({ id: uid('subscriber'), email: email.trim().toLowerCase(), consent: true, createdAt: Date.now() }); save(); return json(res, 200, { ok: true }); }
@@ -82,8 +166,37 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
         return json(res, 200, { orders: orders.map(o => ({ ...publicOrder(o), receiptToken: auth.receipt(o.id) })) });
       }
       if (route === '/api/orders' && req.method === 'GET') { if (!admin()) return; return json(res, 200, { orders: state.orders }); }
-      if (route.startsWith('/api/orders/') && req.method === 'GET') { const id = route.split('/').at(-1); const order = state.orders.find(o => o.id === id); if (!order) return json(res, 404, { error: 'Order not found' }); if (auth.enabled && auth.verified(req)) return json(res, 200, { order }); if (!auth.receiptValid(id, req.headers['x-order-token'])) return json(res, 401, { error: 'Use your order confirmation link or look up your order.' }); return json(res, 200, { order: publicOrder(order) }); }
-      if (route.startsWith('/api/orders/') && req.method === 'PATCH') { if (!admin()) return; const input = await read(req); const id = route.split('/').at(-1); if (input.refundCents !== undefined) refundOrder(state, id, input.refundCents, input.restock !== false); if (input.tracking !== undefined) fulfillOrder(state, id, input.tracking, input.carrier || 'USPS'); save(); return json(res, 200, { order: state.orders.find(o => o.id === id) }); }
+      if (route.startsWith('/api/orders/') && req.method === 'GET') {
+        const id = route.split('/').at(-1); const order = state.orders.find(o => o.id === id);
+        if (!order) return json(res, 404, { error: 'Order not found' });
+        if (auth.enabled && auth.verified(req)) return json(res, 200, { order });
+        if (!auth.receiptValid(id, req.headers['x-order-token'])) return json(res, 401, { error: 'Use your order confirmation link or look up your order.' });
+        if (order.paymentProvider === 'stripe' && order.paymentStatus === 'pending') {
+          if (!auth.csrfValid(req)) return json(res, 401, { error: 'Refresh your order link to check payment.' });
+          await payments.reconcile(order);
+        }
+        return json(res, 200, { order: publicOrder(state.orders.find(o => o.id === id)) });
+      }
+      if (route.startsWith('/api/orders/') && req.method === 'PATCH') {
+        if (!admin()) return; const input = await read(req); const id = route.split('/').at(-1);
+        if (!state.orders.some(o => o.id === id)) return json(res, 404, { error: 'Order not found.' });
+        try {
+          if (input.refundCents !== undefined) await payments.refund(id, input.refundCents, input.restock !== false);
+          if (input.tracking !== undefined) {
+            const order = state.orders.find(o => o.id === id);
+            if (order.paymentStatus === 'pending') return json(res, 409, { error: 'Wait for payment confirmation before fulfilling this order.' });
+            fulfillOrder(state, id, String(input.tracking), String(input.carrier || 'USPS').slice(0, 60)); save();
+            try { await payments.notify(id, 'shipped'); } catch (e) { console.error('Shipping email pending', e.message); }
+          }
+          return json(res, 200, { order: state.orders.find(o => o.id === id) });
+        } catch (e) { return checkoutError(res, e, e.status || 409); }
+      }
+      if (route === '/api/notifications/retry' && req.method === 'POST') {
+        if (!admin()) return; const { orderId, kind } = await read(req);
+        if (!['confirmed', 'shipped'].includes(kind)) return json(res, 422, { error: 'Unknown email type.' });
+        try { await payments.notify(orderId, kind); return json(res, 200, { order: state.orders.find(o => o.id === orderId) }); }
+        catch (e) { return checkoutError(res, e, e.status || 502); }
+      }
       if (route === '/api/mcp' && req.method === 'POST') { if (!admin()) return; const input = await read(req); if (input.jsonrpc !== '2.0' || typeof input.method !== 'string') return json(res, 400, { jsonrpc: '2.0', id: input.id || null, error: { code: -32600, message: 'Invalid JSON-RPC request' } }); const tools = ['list_products','get_inventory','list_orders','get_analytics','update_product','update_inventory','set_theme']; if (input.method === 'initialize') return json(res, 200, { jsonrpc: '2.0', id: input.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'forge-commerce', version: '0.1.0' } } }); if (input.method === 'notifications/initialized') { res.writeHead(202); return res.end(); } if (input.method === 'ping') return json(res, 200, { jsonrpc: '2.0', id: input.id, result: {} }); if (input.method === 'tools/list') return json(res, 200, { jsonrpc: '2.0', id: input.id, result: { tools: tools.map(name => ({ name, description: 'Forge Forge ' + name.replaceAll('_', ' '), inputSchema: { type: 'object', properties: {} } })) } }); if (input.method !== 'tools/call') return json(res, 200, { jsonrpc: '2.0', id: input.id, error: { code: -32601, message: 'Method not found' } }); const name = input.params?.name; const args = input.params?.arguments || {}; const result = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] }); let value; if (name === 'list_products') value = state.products.filter(p => p.published).map(p => ({ id: p.id, title: p.title, price: p.price, available: productStock(state, p.id) })); else if (name === 'get_inventory') value = state.products.map(p => ({ id: p.id, title: p.title, stock: productStock(state, p.id), components: p.components })); else if (name === 'list_orders') value = state.orders.map(o => ({ id: o.id, number: o.number, status: o.status, total: o.total })); else if (name === 'get_analytics') value = { orders: state.orders.length, revenue: state.orders.reduce((s,o)=>s+o.total,0), customers: state.customers.length }; else if (name === 'update_product' && state.products.some(p => p.id === args.id)) { const p = state.products.find(p => p.id === args.id); if (args.title !== undefined) p.title = String(args.title); if (args.description !== undefined) p.description = String(args.description); if (args.price !== undefined && Number.isInteger(args.price) && args.price >= 0) p.price = args.price; value = p; } else if (name === 'update_inventory' && state.products.some(p => p.id === args.id && p.kind !== 'bundle') && Number.isInteger(args.stock) && args.stock >= 0) { state.products.find(p => p.id === args.id).stock = args.stock; value = { id: args.id, stock: args.stock }; } else if (name === 'set_theme' && typeof args.headline === 'string') { state.settings.heroHeadline = args.headline; value = { headline: state.settings.heroHeadline }; } else return json(res, 200, { jsonrpc: '2.0', id: input.id, error: { code: -32602, message: 'Unknown tool or invalid arguments' } }); save(); return json(res, 200, { jsonrpc: '2.0', id: input.id, result: result(value) }); }
       if (route.startsWith('/api/')) return json(res, 404, { error: 'Not found' });
       const folder = fs.existsSync(path.join(dist, 'index.html')) ? dist : path.join(root, 'public');

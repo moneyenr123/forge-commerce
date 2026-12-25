@@ -50,7 +50,13 @@ export function website(settings = {}) {
 }
 export function normalizeSettings(settings) {
   const w = website(settings);
-  return { ...settings, ...w, announcement: w.announcements.find(a => a.enabled && a.text)?.text || w.announcements[0]?.text || '' };
+  const integrations = { stripe: false, shipping: false, email: false, ...settings.integrations };
+  const parcel = { ...(settings.parcel || {}) };
+  for (const key of ['length', 'width', 'height']) parcel[key] = Number.isFinite(Number(parcel[key])) && Number(parcel[key]) > 0 ? Number(parcel[key]) : { length: 8, width: 6, height: 4 }[key];
+  parcel.weightOz = Number.isFinite(Number(parcel.weightOz)) && Number(parcel.weightOz) > 0 ? Number(parcel.weightOz) : 12;
+  if (parcel.street1 && parcel.city && parcel.state && parcel.zip) parcel.street1 = clean(parcel.street1, 100); else parcel.street1 = '1 Test Street';
+  parcel.city = clean(parcel.city, 80) || 'Monroe'; parcel.state = clean(parcel.state, 2).toUpperCase() || 'CT'; parcel.zip = clean(parcel.zip, 10) || '06468';
+  return { ...settings, ...w, integrations, parcel, announcement: w.announcements.find(a => a.enabled && a.text)?.text || w.announcements[0]?.text || '' };
 }
 export function previewSettings(settings, draft) {
   return normalizeSettings({ ...settings, ...draft, theme: draft.theme, colors: draft.colors, logos: draft.logos, announcements: draft.announcements, sections: draft.sections, announcementSeconds: draft.announcementSeconds });
