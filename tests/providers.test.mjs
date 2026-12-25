@@ -62,7 +62,6 @@ test('payment accepts the normalized shipping address returned by the quote', as
   assert.equal(order.name, 'Alex Example');
   assert.equal(order.total, 1622);
   assert.equal(addressInput(quoted).address1, '12 Example Lane');
-  order.settings = state.settings;
   const session = await providers.createPayment(order, order.id);
   assert.equal(session.amountTotal, 1622);
   assert.equal(calls.find(c => c.url.endsWith('/checkout/sessions')).body['shipping_options[0][shipping_rate_data][fixed_amount][amount]'], '633');
@@ -71,7 +70,7 @@ test('payment accepts the normalized shipping address returned by the quote', as
 test('Stripe session prices the exact order snapshot, including discount and tax, and uses idempotency', async () => {
   const { state, calls, providers } = fixture(); state.settings.taxRate = 6.35;
   const order = placeOrder(state, orderInput, { paymentProvider: 'stripe', shippingQuote: { id: 'rate_1', carrier: 'USPS', service: 'USPS Ground Advantage', amount: 633, deliveryDays: 2 } });
-  order.settings = state.settings; order.receiptToken = 'receipt_1';
+  order.receiptToken = 'receipt_1';
   assert.equal(order.total, 1685); assert.equal(metrics(state).orders, 0); assert.equal(state.customers[0].orders, 0);
   const session = await providers.createPayment(order, order.id);
   assert.equal(session.amountTotal, 1685); assert.equal(order.total, 1685);
@@ -89,7 +88,7 @@ test('Stripe session prices the exact order snapshot, including discount and tax
 test('signed webhook confirms once, reconciles payment, and retries email without double charging', async () => {
   const { state, calls, providers, payments, failEmail, passEmail } = fixture();
   const order = placeOrder(state, orderInput, { paymentProvider: 'stripe', shippingQuote: { id: 'rate_1', carrier: 'USPS', service: 'USPS Ground Advantage', amount: 633, deliveryDays: 2 } });
-  order.settings = state.settings; order.receiptToken = 'receipt_1'; order.paymentRef = 'cs_test_1'; order.stripeCheckoutSessionId = 'cs_test_1';
+  order.receiptToken = 'receipt_1'; order.paymentRef = 'cs_test_1'; order.stripeCheckoutSessionId = 'cs_test_1';
   const session = await providers.retrievePayment('cs_test_1');
   const raw = JSON.stringify({ type: 'checkout.session.completed', data: { object: session } });
   assert.equal((await payments.webhook(raw, 't=1,v1=bad')).status, 400);
@@ -107,7 +106,7 @@ test('signed webhook confirms once, reconciles payment, and retries email withou
 test('refunds are idempotent, restock once, and delayed payment never reopens a refund', async () => {
   const { state, providers, payments } = fixture();
   const order = placeOrder(state, orderInput, { paymentProvider: 'stripe', shippingQuote: { id: 'rate_1', carrier: 'USPS', service: 'USPS Ground Advantage', amount: 633 } });
-  order.settings = state.settings; order.paymentRef = 'cs_test_1'; order.stripeCheckoutSessionId = 'cs_test_1'; const stock = productStock(state, 'forge-spray');
+  order.paymentRef = 'cs_test_1'; order.stripeCheckoutSessionId = 'cs_test_1'; const stock = productStock(state, 'forge-spray');
   const session = await providers.retrievePayment('cs_test_1');
   await payments.confirm(order.id, session);
   assert.equal(order.paymentIntentId, 'pi_test_1'); assert.equal(order.paymentStatus, 'paid');
@@ -123,7 +122,7 @@ test('refunds are idempotent, restock once, and delayed payment never reopens a 
 test('fulfillment email is sent only after payment and can be retried', async () => {
   const { state, calls, payments } = fixture();
   const order = placeOrder(state, orderInput, { paymentProvider: 'stripe', shippingQuote: { id: 'rate_1', carrier: 'USPS', service: 'USPS Ground Advantage', amount: 633 } });
-  order.settings = state.settings; order.paymentRef = 'cs_test_1'; order.stripeCheckoutSessionId = 'cs_test_1'; await payments.notify(order.id, 'confirmed'); assert.equal(calls.filter(c => c.url.endsWith('/emails')).length, 0);
+  order.paymentRef = 'cs_test_1'; order.stripeCheckoutSessionId = 'cs_test_1'; await payments.notify(order.id, 'confirmed'); assert.equal(calls.filter(c => c.url.endsWith('/emails')).length, 0);
   await payments.confirm(order.id, { id: 'cs_test_1', mode: 'payment', payment_status: 'paid', currency: 'usd', amount_total: order.total, client_reference_id: order.id, metadata: { order_id: order.id }, payment_intent: 'pi_test_1' });
   order.fulfillments.push({ tracking: '9400100000000000000000', carrier: 'USPS' });
   await payments.notify(order.id, 'shipped'); await payments.notify(order.id, 'shipped');
@@ -133,7 +132,7 @@ test('fulfillment email is sent only after payment and can be retried', async ()
 test('email content escapes customer input and only links to HTTPS tracking URLs', async () => {
   const { state, calls, providers } = fixture();
   const order = placeOrder(state, { ...orderInput, name: '<img src=x onerror=alert(1)>', address2: 'Apt "B" & C' }, { paymentProvider: 'stripe', shippingQuote: { id: 'rate_1', carrier: 'USPS', service: 'USPS Ground Advantage', amount: 633 } });
-  order.settings = state.settings; order.receiptToken = 'receipt_1';
+  order.receiptToken = 'receipt_1';
   order.items[0].title = '<script>alert(1)</script>';
   order.fulfillments.push({ tracking: '<b>94001</b>', carrier: 'USPS', trackingUrl: 'javascript:alert(1)' });
   await providers.send(order, 'shipped', 'test-email');
