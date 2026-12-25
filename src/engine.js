@@ -1,7 +1,7 @@
 import catalog from '../data/forge-catalog.json' with { type: 'json' };
 import inventory from '../data/forge-inventory.json' with { type: 'json' };
 import { normalizeSettings } from './website.js';
-import { customerAddress, emailAddress } from './commerce.js';
+import { addressInput, customerAddress, emailAddress } from './commerce.js';
 export const money = cents => '$' + (cents / 100).toFixed(2);
 export const cents = value => Math.round(Number(value) * 100);
 export const uid = prefix => prefix + '_' + Math.random().toString(36).slice(2, 10);
@@ -77,7 +77,7 @@ export function placeOrder(state, input, options = {}) {
   const items = validateCart(state, input.lines);
   const quote = totals(state, input.lines, input.code, input.shippingMethod || 'ground');
   const email = emailAddress(input.email);
-  const address = customerAddress(input);
+  const address = customerAddress(addressInput(input));
   for (const item of items) for (const c of item.components.length ? item.components : [{ productId: item.productId, quantity: 1 }]) deduct(state, c.productId, c.quantity * item.quantity);
   let customer = state.customers.find(c => c.email === email);
   if (!customer) { customer = { id: uid('customer'), email, name: input.name.trim(), orders: 0, spent: 0, createdAt: Date.now() }; state.customers.push(customer); }

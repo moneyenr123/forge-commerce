@@ -32,6 +32,11 @@ export function customerAddress(input) {
   const a = shippingAddress(input);
   return { address1: a.street1, address2: a.street2, city: a.city, region: a.state, zip: a.zip, country: 'United States' };
 }
+// Accept both checkout fields and the stored shipping address shape used by orders.
+export function addressInput(input) {
+  if (!input || typeof input !== 'object') return input;
+  return { ...input, name: input.name ?? input.recipientName, address1: input.address1 ?? input.street1, address2: input.address2 ?? input.street2, region: input.region ?? input.state };
+}
 export function emailAddress(value) {
   const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
   if (email.length > 254 || !/^\S+@\S+\.\S+$/.test(email)) throw Error('Enter a valid email address.');

@@ -5,7 +5,7 @@ import { seed, placeOrder, metrics, productStock } from '../src/engine.js';
 import { createProviders } from '../src/providers.js';
 import { createPayments } from '../src/payments.js';
 import { publicOrder } from '../src/public.js';
-import { parcelFor, customerAddress, emailAddress, shippingLabel, usState } from '../src/commerce.js';
+import { addressInput, parcelFor, customerAddress, emailAddress, shippingLabel, usState } from '../src/commerce.js';
 
 const env = { STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', EASYPOST_API_KEY: 'EZAK_fixture', RESEND_API_KEY: 're_fixture', FORGE_PUBLIC_URL: 'https://shop.example' };
 const address = { name: 'Alex Example', address1: '12 Example Lane', city: 'Monroe', region: 'ct', zip: '06468' };
@@ -45,6 +45,22 @@ test('EasyPost quotes only USPS Ground Advantage and uses estimated parcel weigh
   assert.throws(() => customerAddress({ ...address, zip: '0646' }), /ZIP code/);
   assert.equal(emailAddress(' Alex@Example.COM '), 'alex@example.com');
   assert.throws(() => emailAddress('invalid'));
+});
+
+test('payment accepts the normalized shipping address returned by the quote', async () => {
+  const { state, calls, providers } = fixture();
+  const quoted = customerAddress({ ...address, region: 'Connecticut', zip: '06468 1234' });
+  const order = placeOrder(state, { ...orderInput, ...quoted }, { paymentProvider: 'stripe', shippingQuote: { id: 'rate_1', carrier: 'USPS', service: 'USPS Ground Advantage', amount: 633, deliveryDays: 2 } });
+  assert.equal(order.address.address1, '12 Example Lane');
+  assert.equal(order.address.region, 'CT');
+  assert.equal(order.address.zip, '06468-1234');
+  assert.equal(order.name, 'Alex Example');
+  assert.equal(order.total, 1622);
+  assert.equal(addressInput(quoted).address1, '12 Example Lane');
+  order.settings = state.settings;
+  const session = await providers.createPayment(order, order.id);
+  assert.equal(session.amountTotal, 1622);
+  assert.equal(calls.find(c => c.url.endsWith('/checkout/sessions')).body['shipping_options[0][shipping_rate_data][fixed_amount][amount]'], '633');
 });
 
 test('Stripe session prices the exact order snapshot, including discount and tax, and uses idempotency', async () => {

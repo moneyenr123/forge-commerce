@@ -8,7 +8,7 @@ import { createAuth } from './src/auth.js';
 import { publicOrder, publicState } from './src/public.js';
 import { createProviders } from './src/providers.js';
 import { createPayments } from './src/payments.js';
-import { customerAddress, emailAddress, rateSnapshot } from './src/commerce.js';
+import { addressInput, customerAddress, emailAddress, rateSnapshot } from './src/commerce.js';
 import { normalizeAffiliates, inviteAffiliate as addAffiliate, setAffiliateStatus, recordPayout, setPayoutStatus, affiliateInviteEmail } from './src/affiliates.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.MERIDIAN_DATA_DIR || path.join(root, 'data');
@@ -166,7 +166,7 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
         try {
           if (!liveShipping || !liveEmail) throw Error('Live checkout is not ready yet. Please try again shortly.');
           if (!input.cartId || typeof input.cartId !== 'string' || input.cartId.length > 64) throw Error('Refresh checkout and try again.');
-          const email = emailAddress(input.email); const address = customerAddress(input);
+          const email = emailAddress(input.email); const address = customerAddress(addressInput(input));
           const normalized = checkoutInput({ ...input, ...address, email });
           const scope = checkoutKey(normalized, 'live');
           return await checkoutLock(scope, async () => {
