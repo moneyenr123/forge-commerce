@@ -16,7 +16,7 @@ function fixture() {
   const calls = []; let emailFails = false;
   const fetchImpl = async (url, options) => {
     calls.push({ url, options, body: options.body instanceof URLSearchParams ? Object.fromEntries(options.body) : JSON.parse(options.body || '{}') });
-    if (url.endsWith('/v2/shipments')) return response({ id: 'shp_1', rates: [{ id: 'rate_1', carrier: 'USPS', service: 'Ground Advantage', rate: '6.33', delivery_days: 2, delivery_date: '2026-12-28' }, { id: 'rate_2', carrier: 'UPS', service: 'Ground', rate: '3.00' }] }, 201);
+    if (url.endsWith('/v2/shipments')) return response({ id: 'shp_1', rates: [{ id: 'rate_1', carrier: 'USPS', service: 'GroundAdvantage', rate: '6.33', delivery_days: 2, delivery_date: '2026-12-28' }, { id: 'rate_2', carrier: 'UPS', service: 'Ground', rate: '3.00' }] }, 201);
     if (url.endsWith('/v1/tax_rates')) return response({ id: 'txr_1' });
     if (url.endsWith('/v1/checkout/sessions')) return response({ id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1', amount_total: Number(options.body.get('line_items[0][price_data][unit_amount]')) + 633 + Number(options.body.get('line_items[1][price_data][unit_amount]') || 0) - Number(options.body.get('discounts[0][coupon][amount_off]') || 0) });
     if (url.includes('/v1/checkout/sessions/')) { const order = state.orders.find(o => o.paymentProvider === 'stripe'); return response({ id: 'cs_test_1', mode: 'payment', payment_status: 'paid', currency: 'usd', amount_total: order.total, client_reference_id: order.id, metadata: { order_id: order.id }, payment_intent: { id: 'pi_test_1' } }); }
@@ -103,4 +103,23 @@ test('fulfillment email is sent only after payment and can be retried', async ()
   order.fulfillments.push({ tracking: '9400100000000000000000', carrier: 'USPS' });
   await payments.notify(order.id, 'shipped'); await payments.notify(order.id, 'shipped');
   const emails = calls.filter(c => c.url.endsWith('/emails')); assert.equal(emails.length, 2); assert.equal(emails[1].options.headers['Idempotency-Key'], 'forge-shipped-' + order.id); assert.match(emails[1].body.html, /9400100000000000000000/);
+});
+
+test('email content escapes customer input and only links to HTTPS tracking URLs', async () => {
+  const { state, calls, providers } = fixture();
+  const order = placeOrder(state, { ...orderInput, name: '<img src=x onerror=alert(1)>', address2: 'Apt "B" & C' }, { paymentProvider: 'stripe', shippingQuote: { id: 'rate_1', carrier: 'USPS', service: 'USPS Ground Advantage', amount: 633 } });
+  order.settings = state.settings; order.receiptToken = 'receipt_1';
+  order.items[0].title = '<script>alert(1)</script>';
+  order.fulfillments.push({ tracking: '<b>94001</b>', carrier: 'USPS', trackingUrl: 'javascript:alert(1)' });
+  await providers.send(order, 'shipped', 'test-email');
+  const body = calls.at(-1).body;
+  assert.match(body.html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(body.html, /Apt &quot;B&quot; &amp; C/);
+  assert.match(body.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(body.html, /&lt;b&gt;94001&lt;\/b&gt;/);
+  assert.doesNotMatch(body.html, /<img src=x|<script>|javascript:/);
+  assert.match(body.html, /https:\/\/shop\.example\/order\//);
+  order.fulfillments[0].trackingUrl = 'https://tools.usps.com/go/TrackConfirmAction?tLabels=94001&x="';
+  await providers.send(order, 'shipped', 'test-email');
+  assert.match(calls.at(-1).body.html, /href="https:\/\/tools\.usps\.com\/go\/TrackConfirmAction\?tLabels=94001&amp;x=&quot;"/);
 });

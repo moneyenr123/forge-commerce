@@ -36,7 +36,7 @@ export function createProviders(env = process.env, fetchImpl = fetch) {
     const settings = input.settings;
     const defaults = { ...DEFAULT_PARCEL, ...settings.parcel };
     const shipment = await call('https://api.easypost.com/v2/shipments', { method: 'POST', headers: { Authorization: 'Bearer ' + postKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ shipment: { to_address: shippingAddress(input.address), from_address: { name: settings.storeName, street1: defaults.street1, street2: defaults.street2 || '', city: defaults.city, state: defaults.state, zip: defaults.zip, country: 'US' }, parcel: parcelFor({ settings, products: input.products || [] }, input.lines) } }) }, 'EasyPost');
-    const quotes = (shipment.rates || []).filter(r => /^USPS$/i.test(r.carrier) && /^Ground Advantage$/i.test(r.service) && Number.isFinite(Number(r.rate)) && Number(r.rate) > 0).map(r => ({ ...rateSnapshot({ id: r.id, carrier: 'USPS', service: 'USPS Ground Advantage', amount: Math.round(Number(r.rate) * 100), deliveryDays: r.delivery_days, deliveryDate: r.delivery_date }), shipmentId: shipment.id }));
+    const quotes = (shipment.rates || []).filter(r => /^USPS$/i.test(r.carrier) && /^Ground ?Advantage$/i.test(r.service) && Number.isFinite(Number(r.rate)) && Number(r.rate) > 0).map(r => ({ ...rateSnapshot({ id: r.id, carrier: 'USPS', service: 'USPS Ground Advantage', amount: Math.round(Number(r.rate) * 100), deliveryDays: r.delivery_days, deliveryDate: r.delivery_date }), shipmentId: shipment.id }));
     if (!quotes.length) throw new ProviderError('No USPS Ground Advantage rate is available for this address. Please contact FORGE for help.', 422, 'no_rates');
     return quotes.sort((a, b) => a.amount - b.amount);
   }
