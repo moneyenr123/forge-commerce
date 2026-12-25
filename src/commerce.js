@@ -3,6 +3,13 @@ export const SHIPPING_COUNTRIES = ['US'];
 export const DEFAULT_PARCEL = { length: 8, width: 6, height: 4, weightOz: 12 };
 export const MAX_QUOTE_LINES = 50;
 export const MAX_QUOTE_QTY = 100;
+export const US_STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
+export function usState(value) {
+  const raw = typeof value === 'string' ? value.trim().replace(/\./g, '').replace(/\s+/g, ' ').toLowerCase() : '';
+  const code = Object.keys(US_STATES).find(code => code.toLowerCase() === raw || US_STATES[code].toLowerCase() === raw);
+  if (!code) throw Error('Choose a U.S. state or enter a two-letter state code.');
+  return code;
+}
 export function parcelFor(state, lines) {
   const defaults = { ...DEFAULT_PARCEL, ...state.settings.parcel };
   let weightOz = 0;
@@ -17,8 +24,8 @@ export function parcelFor(state, lines) {
 }
 export function shippingAddress(input) {
   const clean = (v, max) => typeof v === 'string' ? v.trim().slice(0, max) : '';
-  const address = { name: clean(input.name, 100), street1: clean(input.address1, 100), street2: clean(input.address2, 100), city: clean(input.city, 80), state: clean(input.region, 30).toUpperCase(), zip: clean(input.zip, 10), country: 'US' };
-  if (!address.name || !address.street1 || !address.city || !/^[A-Z]{2}$/.test(address.state) || !/^\d{5}(-\d{4})?$/.test(address.zip)) throw Error('Enter a complete U.S. shipping address.');
+  const address = { name: clean(input.name, 100), street1: clean(input.address1, 100), street2: clean(input.address2, 100), city: clean(input.city, 80), state: usState(input.region), zip: clean(input.zip, 10).replace(/^(\d{5})\s+(\d{4})$/, '$1-$2'), country: 'US' };
+  if (!address.name || !address.street1 || !address.city || !/^\d{5}(-\d{4})?$/.test(address.zip)) throw Error('Enter your name, street address, city and a 5-digit U.S. ZIP code.');
   return address;
 }
 export function customerAddress(input) {

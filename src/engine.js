@@ -1,6 +1,7 @@
 import catalog from '../data/forge-catalog.json' with { type: 'json' };
 import inventory from '../data/forge-inventory.json' with { type: 'json' };
 import { normalizeSettings } from './website.js';
+import { customerAddress, emailAddress } from './commerce.js';
 export const money = cents => '$' + (cents / 100).toFixed(2);
 export const cents = value => Math.round(Number(value) * 100);
 export const uid = prefix => prefix + '_' + Math.random().toString(36).slice(2, 10);
@@ -75,9 +76,8 @@ function deduct(state, productId, quantity) {
 export function placeOrder(state, input, options = {}) {
   const items = validateCart(state, input.lines);
   const quote = totals(state, input.lines, input.code, input.shippingMethod || 'ground');
-  const email = String(input.email || '').trim().toLowerCase();
-  if (!/^\S+@\S+\.\S+$/.test(email)) throw Error('Enter a valid email address.');
-  if (!input.name?.trim() || !input.address1?.trim() || !input.city?.trim() || !input.region?.trim() || !/^\d{5}(-\d{4})?$/.test(input.zip || '')) throw Error('Enter a complete U.S. shipping address.');
+  const email = emailAddress(input.email);
+  const address = customerAddress(input);
   for (const item of items) for (const c of item.components.length ? item.components : [{ productId: item.productId, quantity: 1 }]) deduct(state, c.productId, c.quantity * item.quantity);
   let customer = state.customers.find(c => c.email === email);
   if (!customer) { customer = { id: uid('customer'), email, name: input.name.trim(), orders: 0, spent: 0, createdAt: Date.now() }; state.customers.push(customer); }
@@ -85,7 +85,7 @@ export function placeOrder(state, input, options = {}) {
   const live = options.paymentProvider === 'stripe';
   const shipping = options.shippingQuote ? options.shippingQuote.amount : quote.shipping;
   const total = quote.subtotal - quote.discount + shipping + quote.tax;
-  const order = { id: uid('order'), number, date: Date.now(), email, customerId: customer.id, name: input.name.trim(), address: { address1: input.address1.trim(), address2: input.address2?.trim() || '', city: input.city.trim(), region: input.region.trim(), zip: input.zip, country: 'United States' }, items, ...quote, ...(options.shippingQuote ? { shipping, shippingQuote: options.shippingQuote, shippingMethod: 'USPS Ground Advantage' } : {}), total, paymentStatus: live ? 'pending' : 'paid', status: live ? 'pending' : 'open', paymentProvider: live ? 'stripe' : 'test', paymentRef: live ? '' : 'test_' + uid('pay'), fulfillments: [], refunds: [], events: [{ date: Date.now(), text: live ? 'Checkout started' : 'Order placed', detail: live ? 'Awaiting Stripe payment confirmation' : 'Test payment · no funds transferred' }] };
+  const order = { id: uid('order'), number, date: Date.now(), email, customerId: customer.id, name: input.name.trim(), address, items, ...quote, ...(options.shippingQuote ? { shipping, shippingQuote: options.shippingQuote, shippingMethod: 'USPS Ground Advantage' } : {}), total, paymentStatus: live ? 'pending' : 'paid', status: live ? 'pending' : 'open', paymentProvider: live ? 'stripe' : 'test', paymentRef: live ? '' : 'test_' + uid('pay'), fulfillments: [], refunds: [], events: [{ date: Date.now(), text: live ? 'Checkout started' : 'Order placed', detail: live ? 'Awaiting Stripe payment confirmation' : 'Test payment · no funds transferred' }] };
   state.orders.unshift(order);
   if (!live) {
     customer.orders++; customer.spent += order.total;

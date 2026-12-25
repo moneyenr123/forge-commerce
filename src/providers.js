@@ -88,6 +88,12 @@ export function createProviders(env = process.env, fetchImpl = fetch) {
     if (!['pending', 'succeeded'].includes(data.status)) throw new ProviderError('Stripe did not confirm the refund. Please check Stripe before trying again.', 502);
     return data;
   }
+  async function sendMessage(message, key) {
+    if (!email) throw new ProviderError('Order email is not configured yet.', 503, 'email_unconfigured');
+    const data = await call('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + resendKey, 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(message) }, 'Resend');
+    if (!data.id) throw new ProviderError('Resend did not accept the message.', 502);
+    return data.id;
+  }
   async function send(order, kind, key) {
     if (!email) throw new ProviderError('Order email is not configured yet.', 503, 'email_unconfigured');
     const isShipped = kind === 'shipped';
@@ -98,9 +104,7 @@ export function createProviders(env = process.env, fetchImpl = fetch) {
     const trackUrl = tracking?.trackingUrl && /^https:\/\//.test(tracking.trackingUrl) ? tracking.trackingUrl : '';
     const text = [isShipped ? 'Your FORGE order is on its way.' : 'Thanks for your order. Your payment has been received.', '', `Order #${order.number}`, itemRows, '', `Subtotal: $${(order.subtotal / 100).toFixed(2)}`, order.discount ? `Discount: -$${(order.discount / 100).toFixed(2)}` : '', `Shipping: $${(order.shipping / 100).toFixed(2)}`, order.tax ? `Tax: $${(order.tax / 100).toFixed(2)}` : '', `Total: $${(order.total / 100).toFixed(2)}`, '', `Shipping to: ${order.name}, ${order.address.address1}${order.address.address2 ? ', ' + order.address.address2 : ''}, ${order.address.city}, ${order.address.region} ${order.address.zip}`, ...(tracking ? [`Tracking: ${tracking.carrier} ${tracking.tracking}${trackUrl ? ' — ' + trackUrl : ''}`] : []), '', `View your order: ${origin}/order/${order.id}#${order.receiptToken}`, '', `Questions? Reply to ${replyTo}.`].filter(Boolean).join('\n');
     const html = `<div style="background:#0a0a0a;color:#fafafa;padding:32px;font-family:Arial,sans-serif"><h1 style="letter-spacing:.08em">FORGE</h1><h2>${isShipped ? 'Your order is on its way.' : 'Order confirmed'}</h2><p>${isShipped ? 'Your order has shipped.' : 'Thank you. We received your payment and are preparing your order.'}</p><p>Order #${order.number}</p><pre style="white-space:pre-wrap;font:inherit">${esc(itemRows)}</pre><p>Subtotal: $${(order.subtotal / 100).toFixed(2)}${order.discount ? '<br>Discount: -$' + (order.discount / 100).toFixed(2) : ''}<br>Shipping: $${(order.shipping / 100).toFixed(2)}${order.tax ? '<br>Tax: $' + (order.tax / 100).toFixed(2) : ''}<br><strong>Total: $${(order.total / 100).toFixed(2)}</strong></p><p>Shipping to ${esc(order.name)}, ${esc(order.address.address1)}${order.address.address2 ? ', ' + esc(order.address.address2) : ''}, ${esc(order.address.city)}, ${esc(order.address.region)} ${esc(order.address.zip)}</p>${tracking ? `<p>${esc(tracking.carrier)} · ${esc(tracking.tracking)}${trackUrl ? ` · <a style="color:#fff" href="${esc(trackUrl)}">Track your package</a>` : ''}</p>` : ''}<p><a style="color:#fff" href="${origin}/order/${order.id}#${order.receiptToken}">View your order</a></p><p>Questions? Reply to ${esc(replyTo)}.</p></div>`;
-    const data = await call('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + resendKey, 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ from, to: [order.email], reply_to: replyTo, subject, html, text }) }, 'Resend');
-    if (!data.id) throw new ProviderError('Resend did not accept the message.', 502);
-    return data.id;
+    return sendMessage({ from, to: [order.email], reply_to: replyTo, subject, html, text }, key);
   }
-  return { stripe, shipping, email, rates, createPayment, retrievePayment, verifyWebhook, refund, send };
+  return { stripe, shipping, email, rates, createPayment, retrievePayment, verifyWebhook, refund, send, sendMessage };
 }

@@ -39,7 +39,7 @@ await page.getByLabel('Email address').fill('forge-test@example.com');
 await page.getByLabel('Full name').fill('Forge Tester');
 await page.getByLabel('Street address').fill('12 Test Lane');
 await page.getByLabel('City').fill('Portland');
-await page.getByRole('textbox', { name: 'State', exact: true }).fill('OR');
+await page.getByLabel('State', { exact: true }).fill('Oregon');
 await page.getByLabel('ZIP code').fill('97205');
 await page.getByRole('button', { name: /Continue to payment/ }).click();
 const pay = page.getByRole('button', { name: /^Pay \$/ });

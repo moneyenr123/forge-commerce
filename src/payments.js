@@ -1,6 +1,7 @@
 // Payment state transitions are idempotent; provider calls happen outside state mutations.
 import { uid } from './engine.js';
 import { orderStatus } from './commerce.js';
+import { affiliateForCode, affiliateSummary, normalizeAffiliates } from './affiliates.js';
 
 export function createPayments({ getState, mutate, providers, auth, publicOrder }) {
   const pending = new Map();
@@ -53,7 +54,7 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
         event(o, 'Payment received', 'Stripe · ' + session.id);
         const customer = s.customers.find(c => c.id === o.customerId);
         if (customer) { customer.orders++; customer.spent += o.total; }
-        if (o.discountId) { const d = s.discounts.find(d => d.id === o.discountId); if (d) { d.used++; if (d.affiliate) { const a = s.affiliates.find(a => a.code === d.code); if (a) { a.orders++; a.commissionCents += Math.round(o.subtotal * a.commission / 100); } } } }
+        if (o.discountId) { const d = s.discounts.find(d => d.id === o.discountId); if (d) { d.used++; const referral = affiliateForCode(s, d.code); if (referral) { const a = referral.affiliate; a.orders++; a.commissionCents += Math.round(o.subtotal * a.commission / 100); } } }
         s.events.unshift({ id: uid('event'), date: Date.now(), type: 'order_paid', orderId: o.id, cents: o.total });
       }
       // A Stripe refund can arrive before the delayed payment webhook. Never re-open a refunded order.
@@ -158,5 +159,40 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
       return getState().orders.find(o => o.id === orderId);
     });
   }
-  return { reconcile, webhook, refund, notify, confirm };
+  async function inviteAffiliate(affiliate, message) {
+    normalizeAffiliates(getState());
+    return once(affiliate.id, 'invite', async () => {
+      mutate(s => { const a = s.affiliates.find(a => a.id === affiliate.id); if (a) a.invite = { status: 'sending' }; });
+      try {
+        const messageId = await providers.sendMessage(message, `forge-affiliate-invite-${affiliate.id}`);
+        mutate(s => { const a = s.affiliates.find(a => a.id === affiliate.id); if (a) a.invite = { status: 'sent', messageId, date: Date.now() }; });
+        return messageId;
+      } catch (e) {
+        mutate(s => { const a = s.affiliates.find(a => a.id === affiliate.id); if (a) a.invite = { status: 'failed', error: e.message, date: Date.now() }; });
+        throw e;
+      }
+    });
+  }
+  async function payout(id, work) {
+    return serial('payout:' + id, async () => {
+      const payout = getState().payouts.find(p => p.id === id);
+      if (!payout) throw Error('Payout not found.');
+      if (payout.status === 'processing') return payout;
+      if (payout.status === 'paid') return payout;
+      const a = getState().affiliates.find(a => a.id === payout.affiliateId);
+      if (!a) throw Error('Affiliate not found.');
+      const summary = affiliateSummary(getState(), a);
+      if (payout.amountCents > summary.due) throw Error('This payout exceeds the remaining commission balance.');
+      mutate(s => { const p = s.payouts.find(p => p.id === id); p.status = 'processing'; p.error = ''; p.updatedAt = Date.now(); });
+      try {
+        const result = await work(payout, a);
+        mutate(s => { const p = s.payouts.find(p => p.id === id); p.status = result.status === 'pending' ? 'processing' : 'paid'; p.reference = result.id || p.reference; p.date = Date.now(); p.updatedAt = Date.now(); });
+      } catch (e) {
+        mutate(s => { const p = s.payouts.find(p => p.id === id); p.status = 'failed'; p.error = e.message; p.updatedAt = Date.now(); });
+        throw e;
+      }
+      return getState().payouts.find(p => p.id === id);
+    });
+  }
+  return { reconcile, webhook, refund, notify, confirm, inviteAffiliate, payout };
 }

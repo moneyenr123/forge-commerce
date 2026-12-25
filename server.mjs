@@ -9,12 +9,14 @@ import { publicOrder, publicState } from './src/public.js';
 import { createProviders } from './src/providers.js';
 import { createPayments } from './src/payments.js';
 import { customerAddress, emailAddress, rateSnapshot } from './src/commerce.js';
+import { normalizeAffiliates, inviteAffiliate as addAffiliate, setAffiliateStatus, recordPayout, setPayoutStatus, affiliateInviteEmail } from './src/affiliates.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.MERIDIAN_DATA_DIR || path.join(root, 'data');
 const file = path.join(dataDir, 'store.json');
 fs.mkdirSync(dataDir, { recursive: true });
 let state;
 try { state = JSON.parse(fs.readFileSync(file, 'utf8')); state.settings = normalizeSettings(state.settings); } catch { state = seed(); }
+normalizeAffiliates(state);
 const save = () => { fs.mkdirSync(dataDir, { recursive: true }); const temp = file + '.tmp'; fs.writeFileSync(temp, JSON.stringify(state, null, 2), { mode: 0o600 }); fs.renameSync(temp, file); };
 const mutate = fn => { fn(state); save(); };
 const COOKIE = 'forge_admin';
@@ -86,15 +88,56 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
         const liveOrders = state.orders.filter(o => o.paymentProvider === 'stripe');
         const ids = new Set(next.orders.map(o => o.id));
         const merged = [...liveOrders.map(o => { const n = next.orders.find(n => n.id === o.id); return n ? { ...o, ...n, paymentStatus: o.paymentStatus, status: o.status, paymentIntentId: o.paymentIntentId, stripeCheckoutSessionId: o.stripeCheckoutSessionId, stripePaymentStatus: o.stripePaymentStatus, paymentRef: o.paymentRef, paymentUrl: o.paymentUrl, refunds: o.refunds, notifications: o.notifications, events: o.events } : o; }), ...next.orders.filter(o => o.paymentProvider !== 'stripe' && !liveOrders.some(l => l.id === o.id))];
+        const affiliateIds = new Set(state.affiliates.map(a => a.id));
+        const affiliates = [...state.affiliates.map(a => { const n = next.affiliates?.find(n => n.id === a.id); return n ? { ...a, ...n, orders: a.orders, commissionCents: a.commissionCents, invite: a.invite } : a; }), ...(next.affiliates || []).filter(a => !affiliateIds.has(a.id))];
+        const currentPayouts = Array.isArray(state.payouts) ? state.payouts : [];
+        const payouts = [...currentPayouts, ...(Array.isArray(next.payouts) ? next.payouts.filter(p => !currentPayouts.some(l => l.id === p.id)) : [])];
         const liveProducts = state.products.filter(p => p.kind !== 'bundle');
         // The admin edits inventory explicitly; only live order reservations are server-owned.
         const products = next.products.map(p => { const prior = liveProducts.find(l => l.id === p.id); return prior && p.kind !== 'bundle' && p.stock === undefined ? { ...p, stock: prior.stock } : p; });
         const liveEventKey = e => e.type + ':' + e.orderId + ':' + e.cents;
         const events = [...state.events.filter(e => e.type === 'order_paid' || e.type === 'refund'), ...(next.events || []).filter(e => e.type !== 'order_paid' && e.type !== 'refund' && !state.events.some(l => liveEventKey(l) === liveEventKey(e)))];
-        state = { ...state, ...next, products, orders: merged, events, settings: normalizeSettings(next.settings) }; save(); return json(res, 200, { ok: true, checkout: checkoutState() });
+        state = { ...state, ...next, products, orders: merged, affiliates, payouts, events, settings: normalizeSettings(next.settings) }; delete state.checkout; normalizeAffiliates(state); save(); return json(res, 200, { ok: true, checkout: checkoutState() });
       }
       if (route === '/api/reset' && req.method === 'POST') { if (!admin()) return; if (state.orders.some(o => o.paymentProvider === 'stripe')) return json(res, 409, { error: 'Live orders exist. Export or archive the store before resetting; reset is available for preview stores without Stripe orders.' }); state = seed(); save(); return json(res, 200, state); }
       if (route === '/api/reset') return json(res, 405, { error: 'Method not allowed' });
+      if (route === '/api/affiliates' && req.method === 'POST') {
+        if (!admin()) return; const input = await read(req);
+        try {
+          const a = addAffiliate(state, input); save();
+          if (!input.sendInvite) return json(res, 201, { affiliate: a });
+          if (!providers.email) return json(res, 201, { affiliate: a, warning: 'Affiliate created. Configure Resend to send the invitation.' });
+          const message = affiliateInviteEmail({ affiliate: a, state, origin: (process.env.FORGE_PUBLIC_URL || 'https://forgehaircare.store').replace(/\/$/, ''), replyTo: process.env.FORGE_REPLY_TO || 'Forgehaircare@gmail.com' });
+          message.from = process.env.FORGE_EMAIL_FROM || message.from;
+          try { await payments.inviteAffiliate(a, message); }
+          catch (e) { return json(res, 201, { affiliate: a, warning: 'Affiliate created, but the invitation could not be sent: ' + e.message }); }
+          return json(res, 201, { affiliate: a });
+        } catch (e) { return json(res, 422, { error: e.message }); }
+      }
+      if (route === '/api/affiliates/status' && req.method === 'POST') {
+        if (!admin()) return; const { id, status } = await read(req);
+        try { const a = setAffiliateStatus(state, id, status); save(); return json(res, 200, { affiliate: a }); }
+        catch (e) { return json(res, 422, { error: e.message }); }
+      }
+      if (route === '/api/affiliates/invite' && req.method === 'POST') {
+        if (!admin()) return; const { id } = await read(req);
+        const a = state.affiliates.find(a => a.id === id); if (!a) return json(res, 404, { error: 'Affiliate not found.' });
+        if (!providers.email) return json(res, 503, { error: 'Configure Resend to send the invitation.' });
+        const message = affiliateInviteEmail({ affiliate: a, state, origin: (process.env.FORGE_PUBLIC_URL || 'https://forgehaircare.store').replace(/\/$/, ''), replyTo: process.env.FORGE_REPLY_TO || 'Forgehaircare@gmail.com' });
+        message.from = process.env.FORGE_EMAIL_FROM || message.from;
+        try { await payments.inviteAffiliate(a, message); return json(res, 200, { affiliate: state.affiliates.find(a => a.id === id) }); }
+        catch (e) { return json(res, 502, { error: e.message, affiliate: state.affiliates.find(a => a.id === id) }); }
+      }
+      if (route === '/api/payouts' && req.method === 'POST') {
+        if (!admin()) return; const input = await read(req);
+        try { const payout = recordPayout(state, input); save(); return json(res, 201, { payout }); }
+        catch (e) { return json(res, 422, { error: e.message }); }
+      }
+      if (route === '/api/payouts/status' && req.method === 'POST') {
+        if (!admin()) return; const { id, status } = await read(req);
+        try { const payout = setPayoutStatus(state, id, status); save(); return json(res, 200, { payout }); }
+        catch (e) { return json(res, 422, { error: e.message }); }
+      }
       if (route === '/api/uploads/logo' && req.method === 'POST') { if (!admin()) return;
         const chunks = []; let size = 0;
         for await (const chunk of req) { size += chunk.length; if (size > MAX_LOGO_BYTES) return json(res, 413, { error: 'Logo is too large. Choose an image up to 3 MB.' }); chunks.push(chunk); }

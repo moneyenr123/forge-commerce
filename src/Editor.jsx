@@ -65,25 +65,43 @@ export default function Editor({ state, setState, toast }) {
   const [section, setSection] = useState('hero');
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState(null);
+  const [saveError, setSaveError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [saved, setSaved] = useState(() => JSON.stringify(draftOf(state.settings)));
   const [history, setHistory] = useState({ past: [], future: [] });
-  const dirty = !savedAt && JSON.stringify(draft) !== JSON.stringify(draftOf(state.settings));
+  const latestDraft = useRef(draft); latestDraft.current = draft;
+  const savedDraft = useRef(saved); savedDraft.current = saved;
+  const dirty = JSON.stringify(draft) !== saved;
   const update = fn => {
     const next = clone(draft); fn(next);
-    setDraft(next); setSavedAt(null);
+    setDraft(next); setSavedAt(null); setSaveError('');
     setHistory(h => ({ past: [...h.past.slice(-39), clone(draft)], future: [] }));
   };
   const set = (key, value) => update(d => { d[key] = value; });
-  const undo = () => { if (!history.past.length) return; setDraft(history.past.at(-1)); setHistory(h => ({ past: h.past.slice(0, -1), future: [clone(draft), ...h.future] })); setSavedAt(null); };
-  const redo = () => { if (!history.future.length) return; setDraft(history.future[0]); setHistory(h => ({ past: [...h.past, clone(draft)], future: h.future.slice(1) })); setSavedAt(null); };
+  const undo = () => { if (!history.past.length) return; setDraft(history.past.at(-1)); setHistory(h => ({ past: h.past.slice(0, -1), future: [clone(draft), ...h.future] })); setSavedAt(null); setSaveError(''); };
+  const redo = () => { if (!history.future.length) return; setDraft(history.future[0]); setHistory(h => ({ past: [...h.past, clone(draft)], future: h.future.slice(1) })); setSavedAt(null); setSaveError(''); };
   const save = async () => {
     const error = validateWebsite(draft); if (error) return toast(error, 'error');
     const next = { ...state, settings: previewSettings(state.settings, draft) };
-    setSaving(true);
+    setSaving(true); setSaveError('');
     try {
       await api('/api/state', { method: 'PUT', body: JSON.stringify(next) });
-      setState(next); setSavedAt(Date.now()); setHistory(h => ({ ...h, past: [] })); toast('Changes published to the storefront');
-    } catch (err) { toast(err.message, 'error'); } finally { setSaving(false); }
+      const stored = await api('/api/state');
+      setState(stored);
+      const confirmed = JSON.stringify(draftOf(stored.settings));
+      setSaved(confirmed); setSavedAt(Date.now()); setHistory(h => ({ ...h, past: [] })); toast('Changes published to the storefront');
+    } catch (err) { setSaveError(err.message); toast(err.message, 'error'); } finally { setSaving(false); }
   };
+  useEffect(() => {
+    let active = true;
+    api('/api/state').then(stored => {
+      if (!active) return;
+      const confirmed = JSON.stringify(draftOf(stored.settings));
+      setState(stored);
+      if (JSON.stringify(latestDraft.current) === savedDraft.current) { setDraft(JSON.parse(confirmed)); setSaved(confirmed); }
+    }).catch(err => { if (active) setLoadError(err.message); });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     if (!dirty) return;
     const warn = e => { e.preventDefault(); e.returnValue = ''; };
@@ -133,7 +151,7 @@ export default function Editor({ state, setState, toast }) {
           <p className="mer-editor-help">Visitors can also step through messages with the previous and next buttons. The first enabled message is used as a static fallback when scripts are unavailable.</p>
         </div>}
       </aside>
-      <Preview state={state} draft={draft} device={device} />
+      <div className="mer-editor-preview">{loadError && <p className="mer-note" role="alert">Could not refresh the saved design: {loadError}</p>}{saveError && <p className="mer-note" role="alert">Could not publish: {saveError}. Your draft is still here; try again.</p>}<Preview state={state} draft={draft} device={device} /></div>
     </div>
   </div>;
 }

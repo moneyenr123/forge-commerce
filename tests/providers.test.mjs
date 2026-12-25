@@ -5,7 +5,7 @@ import { seed, placeOrder, metrics, productStock } from '../src/engine.js';
 import { createProviders } from '../src/providers.js';
 import { createPayments } from '../src/payments.js';
 import { publicOrder } from '../src/public.js';
-import { parcelFor, customerAddress, emailAddress, shippingLabel } from '../src/commerce.js';
+import { parcelFor, customerAddress, emailAddress, shippingLabel, usState } from '../src/commerce.js';
 
 const env = { STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', EASYPOST_API_KEY: 'EZAK_fixture', RESEND_API_KEY: 're_fixture', FORGE_PUBLIC_URL: 'https://shop.example' };
 const address = { name: 'Alex Example', address1: '12 Example Lane', city: 'Monroe', region: 'ct', zip: '06468' };
@@ -38,7 +38,11 @@ test('EasyPost quotes only USPS Ground Advantage and uses estimated parcel weigh
   assert.equal(calls[0].body.shipment.parcel.weight, 14); assert.equal(calls[0].body.shipment.parcel.weight_oz, 14); assert.equal(calls[0].body.shipment.to_address.state, 'CT');
   assert.equal(parcelFor(state, [{ productId: 'forge-routine-3', quantity: 2 }]).weight_oz, 42);
   assert.equal(shippingLabel(rates[0]), 'USPS Ground Advantage · 2 business days est.');
-  assert.throws(() => customerAddress({ ...address, region: 'California' }), /complete U.S./);
+  assert.equal(customerAddress({ ...address, region: 'California' }).region, 'CA');
+  assert.equal(customerAddress({ ...address, region: ' Connecticut ' }).region, 'CT');
+  assert.equal(customerAddress({ ...address, zip: '06468 1234' }).zip, '06468-1234');
+  assert.throws(() => usState('Canada'), /U.S. state/);
+  assert.throws(() => customerAddress({ ...address, zip: '0646' }), /ZIP code/);
   assert.equal(emailAddress(' Alex@Example.COM '), 'alex@example.com');
   assert.throws(() => emailAddress('invalid'));
 });
