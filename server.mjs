@@ -24,6 +24,8 @@ const payments = createPayments({ getState: () => state, mutate, providers, auth
 const live = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET && state.settings.integrations.stripe === true);
 const liveShipping = live && providers.shipping;
 const liveEmail = live && providers.email;
+const checkoutConfig = () => ({ live, liveShipping, liveEmail, currency: 'USD', countries: ['US'] });
+const checkoutState = () => ({ live, shipping: liveShipping, email: liveEmail });
 const checkoutKey = (input, scope) => `${scope}:${input.cartId}:${input.email}:${input.code || ''}:${input.shippingMethod}:${input.address1}:${input.address2 || ''}:${input.city}:${input.region}:${input.zip}:${JSON.stringify(input.lines)}`;
 const checkoutError = (res, error, status = 422) => json(res, status, { error: error.message, code: error.code || 'checkout_error' });
 const publicCheckout = order => ({ ...publicOrder(order), receiptToken: auth.receipt(order.id) });
@@ -49,7 +51,7 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
       const url = new URL(req.url, 'http://localhost');
       const route = url.pathname;
       if (route === '/api/health') return json(res, 200, { ok: true, store: state.settings.storeName });
-      if (route === '/api/checkout/config' && req.method === 'GET') return json(res, 200, { live, liveShipping, liveEmail, currency: 'USD', countries: ['US'] });
+      if (route === '/api/checkout/config' && req.method === 'GET') return json(res, 200, checkoutConfig());
       if (route === '/api/webhooks/stripe' && req.method === 'POST') {
         if (!providers.stripe) return json(res, 503, { error: 'Webhook is not configured.' });
         const chunks = []; let size = 0;
@@ -75,7 +77,7 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
       if (route === '/api/state' && req.method === 'GET') {
         const full = auth.enabled && auth.verified(req);
         const data = full ? state : publicState(state);
-        return json(res, 200, { ...data, checkout: { live, shipping: liveShipping, email: liveEmail } });
+        return json(res, 200, { ...data, checkout: checkoutState() });
       }
       if (route === '/api/state' && req.method === 'PUT') {
         if (!admin()) return; const next = await read(req);
@@ -89,7 +91,7 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
         const products = next.products.map(p => { const prior = liveProducts.find(l => l.id === p.id); return prior && p.kind !== 'bundle' && p.stock === undefined ? { ...p, stock: prior.stock } : p; });
         const liveEventKey = e => e.type + ':' + e.orderId + ':' + e.cents;
         const events = [...state.events.filter(e => e.type === 'order_paid' || e.type === 'refund'), ...(next.events || []).filter(e => e.type !== 'order_paid' && e.type !== 'refund' && !state.events.some(l => liveEventKey(l) === liveEventKey(e)))];
-        state = { ...state, ...next, products, orders: merged, events, settings: normalizeSettings(next.settings) }; save(); return json(res, 200, { ok: true });
+        state = { ...state, ...next, products, orders: merged, events, settings: normalizeSettings(next.settings) }; save(); return json(res, 200, { ok: true, checkout: checkoutState() });
       }
       if (route === '/api/reset' && req.method === 'POST') { if (!admin()) return; if (state.orders.some(o => o.paymentProvider === 'stripe')) return json(res, 409, { error: 'Live orders exist. Export or archive the store before resetting; reset is available for preview stores without Stripe orders.' }); state = seed(); save(); return json(res, 200, state); }
       if (route === '/api/reset') return json(res, 405, { error: 'Method not allowed' });
