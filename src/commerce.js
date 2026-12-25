@@ -30,7 +30,7 @@ export function shippingAddress(input) {
 }
 export function customerAddress(input) {
   const a = shippingAddress(input);
-  return { address1: a.street1, address2: a.street2, city: a.city, region: a.state, zip: a.zip, country: 'United States' };
+  return { name: a.name, address1: a.street1, address2: a.street2, city: a.city, region: a.state, zip: a.zip, country: 'United States' };
 }
 // Accept both checkout fields and the stored shipping address shape used by orders.
 export function addressInput(input) {

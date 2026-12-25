@@ -50,6 +50,11 @@ test('EasyPost quotes only USPS Ground Advantage and uses estimated parcel weigh
 test('payment accepts the normalized shipping address returned by the quote', async () => {
   const { state, calls, providers } = fixture();
   const quoted = customerAddress({ ...address, region: 'Connecticut', zip: '06468 1234' });
+  assert.equal(quoted.name, 'Alex Example');
+  const rates = await providers.rates({ settings: state.settings, products: state.products, lines: orderInput.lines, address: quoted });
+  assert.equal(rates[0].amount, 633);
+  assert.equal(calls.find(c => c.url.endsWith('/shipments')).body.shipment.to_address.name, 'Alex Example');
+  assert.equal(calls.find(c => c.url.endsWith('/shipments')).body.shipment.to_address.street1, '12 Example Lane');
   const order = placeOrder(state, { ...orderInput, ...quoted }, { paymentProvider: 'stripe', shippingQuote: { id: 'rate_1', carrier: 'USPS', service: 'USPS Ground Advantage', amount: 633, deliveryDays: 2 } });
   assert.equal(order.address.address1, '12 Example Lane');
   assert.equal(order.address.region, 'CT');
