@@ -151,7 +151,7 @@ test('Stripe Connect creates recipient accounts, onboarding links, and transfers
   const calls = [];
   const providers = createProviders({ STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' }, async (url, options) => {
     calls.push({ url, options, body: options.body instanceof URLSearchParams ? Object.fromEntries(options.body) : JSON.parse(options.body || '{}') });
-    if (url.endsWith('/v2/core/accounts')) return response({ id: 'acct_affiliate' });
+    if (url.endsWith('/v2/core/accounts')) return response({ id: 'acct_affiliate', configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: 'pending' } } } } } });
     if (url.includes('/v2/core/accounts/acct_affiliate?')) return response({ id: 'acct_affiliate', configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: 'active' } } } } } });
     if (url.endsWith('/v2/core/account_links')) return response({ url: 'https://connect.stripe.com/setup/e/acct_affiliate/abc' });
     if (url.endsWith('/v1/transfers')) return response({ id: 'tr_affiliate' });
@@ -181,4 +181,9 @@ test('Stripe Connect creates recipient accounts, onboarding links, and transfers
   assert.equal(transferCall.body.destination, 'acct_affiliate');
   assert.equal(transferCall.body.source_transaction, 'ch_1');
   assert.equal(transferCall.body.transfer_group, 'forge_order_order_1');
+});
+
+test('Stripe Connect reports when the platform has not enabled recipient accounts', async () => {
+  const providers = createProviders({ STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' }, async () => response({ id: 'acct_plain', configuration: null }));
+  await assert.rejects(providers.createConnectAccount({ id: 'affiliate_1', name: 'Maya', email: 'maya@example.com', code: 'MAYA15' }), error => error.code === 'stripe_connect_not_enabled' && /Stripe Connect is not enabled/.test(error.message));
 });

@@ -157,7 +157,7 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
         if (!admin()) return; const { id } = await read(req);
         const a = state.affiliates.find(a => a.id === id); if (!a) return json(res, 404, { error: 'Affiliate not found.' });
         try { return json(res, 200, { url: await onboardingLink(a) }); }
-        catch (e) { return json(res, 502, { error: e.message }); }
+        catch (e) { return json(res, e.status || 502, { error: e.message, ...(e.code ? { code: e.code } : {}) }); }
       }
       if (route === '/api/affiliates/connect/return' || route === '/api/affiliates/connect/refresh') {
         const a = state.affiliates.find(a => a.id === url.searchParams.get('affiliate'));

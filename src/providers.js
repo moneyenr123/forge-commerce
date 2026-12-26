@@ -101,6 +101,7 @@ export function createProviders(env = process.env, fetchImpl = fetch) {
       include: ['configuration.recipient', 'requirements', 'defaults'],
     }) }, 'Stripe');
     if (!/^acct_[A-Za-z0-9_]+$/.test(data.id || '')) throw new ProviderError('Stripe did not return a connected account.', 502);
+    if (!data.configuration?.recipient) throw new ProviderError('Stripe Connect is not enabled on the store’s Stripe account yet. Finish Stripe Connect setup in your Stripe Dashboard, then try again.', 409, 'stripe_connect_not_enabled');
     return data;
   }
   async function retrieveConnectAccount(accountId) {
