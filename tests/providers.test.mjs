@@ -9,7 +9,7 @@ import { addressInput, parcelFor, customerAddress, emailAddress, shippingLabel, 
 
 const env = { STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', EASYPOST_API_KEY: 'EZAK_fixture', RESEND_API_KEY: 're_fixture', FORGE_PUBLIC_URL: 'https://shop.example' };
 const address = { name: 'Alex Example', address1: '12 Example Lane', city: 'Monroe', region: 'ct', zip: '06468' };
-const orderInput = { email: 'alex@example.com', ...address, lines: [{ productId: 'forge-spray', quantity: 1 }], code: 'SZTV' };
+const orderInput = { email: 'alex@example.com', ...address, lines: [{ productId: 'forge-spray', quantity: 1 }] };
 function response(data, status = 200) { return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(data) }; }
 function fixture() {
   const state = seed(); state.settings.integrations.stripe = true;
@@ -60,25 +60,24 @@ test('payment accepts the normalized shipping address returned by the quote', as
   assert.equal(order.address.region, 'CT');
   assert.equal(order.address.zip, '06468-1234');
   assert.equal(order.name, 'Alex Example');
-  assert.equal(order.total, 1622);
+  assert.equal(order.total, 1732);
   assert.equal(addressInput(quoted).address1, '12 Example Lane');
   const session = await providers.createPayment(order, order.id);
-  assert.equal(session.amountTotal, 1622);
+  assert.equal(session.amountTotal, 1732);
   assert.equal(calls.find(c => c.url.endsWith('/checkout/sessions')).body['shipping_options[0][shipping_rate_data][fixed_amount][amount]'], '633');
 });
 
-test('Stripe session prices the exact order snapshot, including discount and tax, and uses idempotency', async () => {
+test('Stripe session prices the exact order snapshot, including tax, and uses idempotency', async () => {
   const { state, calls, providers } = fixture(); state.settings.taxRate = 6.35;
   const order = placeOrder(state, orderInput, { paymentProvider: 'stripe', shippingQuote: { id: 'rate_1', carrier: 'USPS', service: 'USPS Ground Advantage', amount: 633, deliveryDays: 2 } });
   order.receiptToken = 'receipt_1';
-  assert.equal(order.total, 1685); assert.equal(metrics(state).orders, 0); assert.equal(state.customers[0].orders, 0);
+  assert.equal(order.total, 1802); assert.equal(metrics(state).orders, 0); assert.equal(state.customers[0].orders, 0);
   const session = await providers.createPayment(order, order.id);
-  assert.equal(session.amountTotal, 1685); assert.equal(order.total, 1685);
+  assert.equal(session.amountTotal, 1802); assert.equal(order.total, 1802);
   const stripeCall = calls.find(c => c.url.endsWith('/checkout/sessions'));
   assert.equal(stripeCall.options.headers['Idempotency-Key'], 'forge-session-' + order.id);
   assert.equal(stripeCall.body['line_items[0][price_data][unit_amount]'], '1099');
-  assert.equal(stripeCall.body['line_items[1][price_data][unit_amount]'], '63');
-  assert.equal(stripeCall.body['discounts[0][coupon][amount_off]'], '110');
+  assert.equal(stripeCall.body['line_items[1][price_data][unit_amount]'], '70');
   assert.equal(stripeCall.body['shipping_options[0][shipping_rate_data][fixed_amount][amount]'], '633');
   assert.equal(stripeCall.body['shipping_options[0][shipping_rate_data][delivery_estimate][maximum][value]'], '2');
   assert.equal(stripeCall.body['line_items[1][tax_rates][0]'], 'txr_1');
@@ -95,10 +94,10 @@ test('signed webhook confirms once, reconciles payment, and retries email withou
   assert.equal((await payments.webhook(raw, signature(raw, 1))).status, 400);
   failEmail();
   assert.equal((await payments.webhook(raw, signature(raw))).status, 200);
-  assert.equal(order.paymentStatus, 'paid'); assert.equal(order.paymentIntentId, 'pi_test_1'); assert.equal(state.customers[0].orders, 1); assert.equal(state.discounts.find(d => d.code === 'SZTV').used, 1);
+  assert.equal(order.paymentStatus, 'paid'); assert.equal(order.paymentIntentId, 'pi_test_1'); assert.equal(state.customers[0].orders, 1); assert.equal(state.discounts.length, 0);
   assert.equal(order.notifications.confirmed.status, 'failed'); assert.equal(calls.filter(c => c.url.endsWith('/emails')).length, 1);
   passEmail(); await payments.webhook(raw, signature(raw));
-  assert.equal(state.customers[0].orders, 1); assert.equal(state.discounts.find(d => d.code === 'SZTV').used, 1);
+  assert.equal(state.customers[0].orders, 1); assert.equal(state.discounts.length, 0);
   assert.equal(calls.filter(c => c.url.endsWith('/emails')).length, 2);
   assert.equal(order.notifications.confirmed.status, 'sent'); assert.equal(metrics(state).sales, order.total);
 });

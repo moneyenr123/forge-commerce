@@ -13,11 +13,19 @@ export function seed() {
     settings: normalizeSettings({ storeName: "FORGE Men's Hair Care", domain: 'forgehaircare.store', currency: 'USD', freeShipping: 7000, shipping: 795, taxRate: 0, announcement: 'Free U.S. ground shipping on orders $70+', announcements: [{ id: 'shipping', text: 'Free U.S. ground shipping on orders $70+', enabled: true }, { id: 'routine', text: 'Spray for grip. Powder for lift. Clay for hold.', enabled: true }, { id: 'brand', text: "Texture, lift, and definition for short hair.", enabled: true }], announcementSeconds: 6, email: 'Forgehaircare@gmail.com', theme: 'obsidian', heroHeadline: 'Flat hair? Start here.', heroCopy: 'A three-step kit for lift and matte texture on short hair. Spray for grip, powder for lift, clay for hold.', heroCta: 'Shop the 3-Piece Kit', heroProduct: 'forge-routine-3', promo: '', logos: { wordmark: '/forge/wordmark.png', icon: '/forge/logo.png' }, integrations: { stripe: false, easypost: false, resend: false, shopify: false } }),
     products: clone(catalog.products).map(p => ({ ...p, price: cents(p.price), compareAt: null, stock: p.kind === 'bundle' ? null : inventory.quantities[p.id], sku: null, source: 'shopify_public_catalog', inventoryStatus: 'historical_unverified', tags: [], vendor: "FORGE Men's Hair Care", productType: p.kind === 'bundle' ? 'Hair Styling Bundle' : 'Hair Styling', published: true })),
     collections: [{ id: 'all', handle: 'all', title: 'All products', description: 'The complete FORGE routine.', productIds: catalog.products.map(p => p.id) }, { id: 'hair', handle: 'hair', title: 'Hair', description: 'Individual styling essentials.', productIds: ['forge-spray', 'forge-powder', 'forge-clay'] }, { id: 'bundles', handle: 'bundles', title: 'Bundles', description: 'Build your routine.', productIds: ['forge-routine-3', 'forge-duo-2'] }],
-    discounts: [{ id: 'sztv', code: 'SZTV', kind: 'percentage', value: 10, active: true, startsAt: null, endsAt: null, usageLimit: null, used: 0, affiliate: true, customerShare: 10, commission: 10, note: 'Affiliate terms from owner brief; eligibility and payout are not verified.' }],
-    affiliates: [{ id: 'sztv', code: 'SZTV', name: 'SZTV', customerShare: 10, commission: 10, status: 'pending_verification', orders: 0, commissionCents: 0 }],
+    discounts: [],
+    affiliates: [],
     orders: [], customers: [], subscribers: [], reviews: [], carts: [], events: [], pages: [], shippingLabels: [], messages: [],
     sessions: [], createdAt: Date.now()
   };
+}
+export function removeAffiliate(state, id) {
+  const a = state.affiliates.find(a => a.id === id);
+  if (!a) throw Error('Affiliate not found.');
+  if (a.orders > 0 || a.commissionCents > 0 || state.orders.some(o => o.code === a.code) || (state.payouts || []).some(p => p.affiliateId === id)) throw Error('This affiliate has orders or payouts. Pause the code instead.');
+  state.affiliates = state.affiliates.filter(a => a.id !== id);
+  state.discounts = state.discounts.filter(d => !(d.affiliate && d.code === a.code));
+  return a;
 }
 export function productStock(state, productId) {
   const p = state.products.find(x => x.id === productId);

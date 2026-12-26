@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seed, placeOrder } from '../src/engine.js';
+import { seed, placeOrder, removeAffiliate } from '../src/engine.js';
 import { inviteAffiliate, setAffiliateStatus, recordPayout, setPayoutStatus, affiliateSummary, affiliateInviteEmail, normalizeAffiliates } from '../src/affiliates.js';
 import { createPayments } from '../src/payments.js';
 import { createProviders } from '../src/providers.js';
@@ -58,6 +58,12 @@ test('payout ledger tracks manual payouts, prevents overpaying, and retries fail
 });
 
 test('legacy affiliates inherit invite status and missing ledgers are normalized', () => {
-  const state = { affiliates: [{ id: 'sztv', status: 'pending_verification', code: 'SZTV' }] }; normalizeAffiliates(state);
+  const state = { affiliates: [{ id: 'legacy', status: 'pending_verification', code: 'LEGACY' }] }; normalizeAffiliates(state);
   assert.equal(state.affiliates[0].status, 'invited'); assert.ok(state.payouts.length === 0); assert.ok(state.affiliates[0].invitedAt);
+});
+
+test('removing an affiliate keeps other codes and refuses affiliates with payouts', () => {
+  const { state } = fixture(); const a = invite(state, { code: 'old10' }); const b = invite(state, { code: 'maya15', email: 'other@example.com' });
+  removeAffiliate(state, a.id); assert.deepEqual(state.affiliates.map(x => x.id), [b.id]); assert.deepEqual(state.discounts.map(x => x.code), ['MAYA15']);
+  state.payouts.push({ id: 'payout_old', affiliateId: b.id, amountCents: 100, status: 'paid' }); assert.throws(() => removeAffiliate(state, b.id), /orders or payouts/); assert.equal(state.affiliates.length, 1);
 });

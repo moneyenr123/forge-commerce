@@ -13,6 +13,7 @@ await adminSession(page, base); await page.goto(base + '/admin', { waitUntil: 'd
 await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
 await page.waitForSelector('.hero');
 const initial = await state();
+await adminApi(page, base, '/api/affiliates', 'POST', { name: 'Forge Tester', email: 'forge-test@example.com', code: 'SZTV', customerShare: 10, commission: 10 });
 await page.waitForFunction(() => [...document.images].filter(i => i.loading !== 'lazy').every(i => i.complete && i.naturalWidth > 0));
 assert.equal(await page.locator('.hero h1').innerText(), 'Flat hair? Start here.');
 assert.equal(await page.locator('img').evaluateAll(es => es.filter(i => i.loading !== 'lazy' && !i.naturalWidth).length), 0);
@@ -137,5 +138,5 @@ assert.equal(await m.locator('.product-card').count(), 5);
 assert.equal(await m.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
 await mobile.close();
 assert.equal(errors.length, 0, errors.join('\n'));
-console.log('Forge E2E passed: catalog, cart, duplicate mix-and-match, SZTV, test checkout, tracking, component restock, product create/edit, inventory, discounts, settings, contact messages, reset, mobile navigation');
+console.log('Forge E2E passed: catalog, cart, duplicate mix-and-match, affiliate discount, test checkout, tracking, component restock, product create/edit, inventory, discounts, settings, contact messages, reset, mobile navigation');
 await browser.close();

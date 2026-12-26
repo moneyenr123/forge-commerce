@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { seed, placeOrder, refundOrder, fulfillOrder, totals, productStock, validateCart, cents, uid, slug, money } from './src/engine.js';
+import { seed, placeOrder, refundOrder, fulfillOrder, totals, productStock, validateCart, cents, uid, slug, money, removeAffiliate } from './src/engine.js';
 import { LOGO_TYPES, MAX_LOGO_BYTES, normalizeSettings } from './src/website.js';
 import { createAuth } from './src/auth.js';
 import { publicOrder, publicState } from './src/public.js';
@@ -117,6 +117,11 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
       if (route === '/api/affiliates/status' && req.method === 'POST') {
         if (!admin()) return; const { id, status } = await read(req);
         try { const a = setAffiliateStatus(state, id, status); save(); return json(res, 200, { affiliate: a }); }
+        catch (e) { return json(res, 422, { error: e.message }); }
+      }
+      if (route === '/api/affiliates/remove' && req.method === 'POST') {
+        if (!admin()) return; const { id } = await read(req);
+        try { const a = removeAffiliate(state, id); save(); return json(res, 200, { affiliate: a }); }
         catch (e) { return json(res, 422, { error: e.message }); }
       }
       if (route === '/api/affiliates/invite' && req.method === 'POST') {
