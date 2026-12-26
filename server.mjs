@@ -9,7 +9,7 @@ import { publicOrder, publicState } from './src/public.js';
 import { createProviders } from './src/providers.js';
 import { createPayments } from './src/payments.js';
 import { addressInput, customerAddress, emailAddress, rateSnapshot } from './src/commerce.js';
-import { normalizeAffiliates, inviteAffiliate as addAffiliate, setAffiliateStatus, recordPayout, setPayoutStatus, affiliateInviteEmail } from './src/affiliates.js';
+import { normalizeAffiliates, inviteAffiliate as addAffiliate, setAffiliateStatus, recordPayout, setPayoutStatus, affiliateInviteEmail, affiliateForCode, payoutIdForOrder } from './src/affiliates.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.MERIDIAN_DATA_DIR || path.join(root, 'data');
 const file = path.join(dataDir, 'store.json');
@@ -28,6 +28,28 @@ const liveShipping = live && providers.shipping;
 const liveEmail = live && providers.email;
 const checkoutConfig = () => ({ live, liveShipping, liveEmail, currency: 'USD', countries: ['US'] });
 const checkoutState = () => ({ live, shipping: liveShipping, email: liveEmail });
+const publicOrigin = () => (process.env.FORGE_PUBLIC_URL || 'https://forgehaircare.store').replace(/\/$/, '');
+const connectReady = account => account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status === 'active';
+async function connectAccount(a) {
+  if (!providers.stripe || typeof providers.createConnectAccount !== 'function') throw Error('Stripe is not configured yet.');
+  if (!a.stripeAccountId) {
+    const account = await providers.createConnectAccount(a);
+    mutate(s => { const current = s.affiliates.find(x => x.id === a.id); if (current) current.stripeAccountId = account.id; });
+    a.stripeAccountId = account.id;
+  }
+  return a.stripeAccountId;
+}
+async function onboardingLink(a) {
+  const accountId = await connectAccount(a);
+  const link = await providers.createConnectOnboardingLink(accountId, `${publicOrigin()}/api/affiliates/connect/return?affiliate=${encodeURIComponent(a.id)}`, `${publicOrigin()}/api/affiliates/connect/refresh?affiliate=${encodeURIComponent(a.id)}`);
+  return link.url;
+}
+async function inviteMessage(a) {
+  let onboardingUrl = '';
+  try { onboardingUrl = await onboardingLink(a); } catch (e) { console.error('Stripe onboarding link pending', e.message); }
+  const message = affiliateInviteEmail({ affiliate: a, state, origin: { from: process.env.FORGE_EMAIL_FROM || "FORGE <orders@forgehaircare.store>", onboardingUrl }, replyTo: process.env.FORGE_REPLY_TO || 'Forgehaircare@gmail.com' });
+  return message;
+}
 const checkoutKey = (input, scope) => `${scope}:${input.cartId}:${input.email}:${input.code || ''}:${input.shippingMethod}:${input.address1}:${input.address2 || ''}:${input.city}:${input.region}:${input.zip}:${JSON.stringify(input.lines)}`;
 const checkoutError = (res, error, status = 422) => json(res, status, { error: error.message, code: error.code || 'checkout_error' });
 const publicCheckout = order => ({ ...publicOrder(order), receiptToken: auth.receipt(order.id) });
@@ -89,9 +111,9 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
         const ids = new Set(next.orders.map(o => o.id));
         const merged = [...liveOrders.map(o => { const n = next.orders.find(n => n.id === o.id); return n ? { ...o, ...n, paymentStatus: o.paymentStatus, status: o.status, paymentIntentId: o.paymentIntentId, stripeCheckoutSessionId: o.stripeCheckoutSessionId, stripePaymentStatus: o.stripePaymentStatus, paymentRef: o.paymentRef, paymentUrl: o.paymentUrl, refunds: o.refunds, notifications: o.notifications, events: o.events } : o; }), ...next.orders.filter(o => o.paymentProvider !== 'stripe' && !liveOrders.some(l => l.id === o.id))];
         const affiliateIds = new Set(state.affiliates.map(a => a.id));
-        const affiliates = [...state.affiliates.map(a => { const n = next.affiliates?.find(n => n.id === a.id); return n ? { ...a, ...n, orders: a.orders, commissionCents: a.commissionCents, invite: a.invite } : a; }), ...(next.affiliates || []).filter(a => !affiliateIds.has(a.id))];
+        const affiliates = [...state.affiliates.map(a => { const n = next.affiliates?.find(n => n.id === a.id); return n ? { ...a, ...n, orders: a.orders, commissionCents: a.commissionCents, invite: a.invite, stripeAccountId: a.stripeAccountId, stripePayoutsReady: a.stripePayoutsReady, stripeOnboardingCheckedAt: a.stripeOnboardingCheckedAt } : a; }), ...(next.affiliates || []).filter(a => !affiliateIds.has(a.id))];
         const currentPayouts = Array.isArray(state.payouts) ? state.payouts : [];
-        const payouts = [...currentPayouts, ...(Array.isArray(next.payouts) ? next.payouts.filter(p => !currentPayouts.some(l => l.id === p.id)) : [])];
+        const payouts = [...currentPayouts.map(p => p.automatic ? p : (next.payouts?.find(n => n.id === p.id) || p)), ...(Array.isArray(next.payouts) ? next.payouts.filter(p => !currentPayouts.some(l => l.id === p.id)) : [])];
         const liveProducts = state.products.filter(p => p.kind !== 'bundle');
         // The admin edits inventory explicitly; only live order reservations are server-owned.
         const products = next.products.map(p => { const prior = liveProducts.find(l => l.id === p.id); return prior && p.kind !== 'bundle' && p.stock === undefined ? { ...p, stock: prior.stock } : p; });
@@ -107,8 +129,7 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
           const a = addAffiliate(state, input); save();
           if (!input.sendInvite) return json(res, 201, { affiliate: a });
           if (!providers.email) return json(res, 201, { affiliate: a, warning: 'Affiliate created. Configure Resend to send the invitation.' });
-          const message = affiliateInviteEmail({ affiliate: a, state, origin: (process.env.FORGE_PUBLIC_URL || 'https://forgehaircare.store').replace(/\/$/, ''), replyTo: process.env.FORGE_REPLY_TO || 'Forgehaircare@gmail.com' });
-          message.from = process.env.FORGE_EMAIL_FROM || message.from;
+          const message = await inviteMessage(a);
           try { await payments.inviteAffiliate(a, message); }
           catch (e) { return json(res, 201, { affiliate: a, warning: 'Affiliate created, but the invitation could not be sent: ' + e.message }); }
           return json(res, 201, { affiliate: a });
@@ -128,10 +149,36 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
         if (!admin()) return; const { id } = await read(req);
         const a = state.affiliates.find(a => a.id === id); if (!a) return json(res, 404, { error: 'Affiliate not found.' });
         if (!providers.email) return json(res, 503, { error: 'Configure Resend to send the invitation.' });
-        const message = affiliateInviteEmail({ affiliate: a, state, origin: (process.env.FORGE_PUBLIC_URL || 'https://forgehaircare.store').replace(/\/$/, ''), replyTo: process.env.FORGE_REPLY_TO || 'Forgehaircare@gmail.com' });
-        message.from = process.env.FORGE_EMAIL_FROM || message.from;
+        const message = await inviteMessage(a);
         try { await payments.inviteAffiliate(a, message); return json(res, 200, { affiliate: state.affiliates.find(a => a.id === id) }); }
         catch (e) { return json(res, 502, { error: e.message, affiliate: state.affiliates.find(a => a.id === id) }); }
+      }
+      if (route === '/api/affiliates/connect' && req.method === 'POST') {
+        if (!admin()) return; const { id } = await read(req);
+        const a = state.affiliates.find(a => a.id === id); if (!a) return json(res, 404, { error: 'Affiliate not found.' });
+        try { return json(res, 200, { url: await onboardingLink(a) }); }
+        catch (e) { return json(res, 502, { error: e.message }); }
+      }
+      if (route === '/api/affiliates/connect/return' || route === '/api/affiliates/connect/refresh') {
+        const a = state.affiliates.find(a => a.id === url.searchParams.get('affiliate'));
+        if (!a?.stripeAccountId) return json(res, 404, { error: 'Affiliate not found.' });
+        try {
+          const account = await providers.retrieveConnectAccount(a.stripeAccountId);
+          const ready = connectReady(account);
+          mutate(s => { const current = s.affiliates.find(x => x.id === a.id); if (current) { current.stripePayoutsReady = ready; current.stripeOnboardingCheckedAt = Date.now(); } });
+          if (route.endsWith('/refresh') && !ready) { const link = await providers.createConnectOnboardingLink(a.stripeAccountId, `${publicOrigin()}/api/affiliates/connect/return?affiliate=${encodeURIComponent(a.id)}`, `${publicOrigin()}/api/affiliates/connect/refresh?affiliate=${encodeURIComponent(a.id)}`); return json(res, 200, { onboardingUrl: link.url, ready }); }
+          return json(res, 200, { ready, message: ready ? 'Stripe Connect is ready. Future commissions will transfer automatically.' : 'Stripe onboarding is not complete yet. Use the Connect button in Admin → Affiliates to continue.' });
+        } catch (e) { return json(res, 502, { error: e.message }); }
+      }
+      if (route === '/api/affiliates/auto-payout' && req.method === 'POST') {
+        if (!admin()) return; const { id } = await read(req);
+        const a = state.affiliates.find(a => a.id === id); if (!a) return json(res, 404, { error: 'Affiliate not found.' });
+        if (!a.stripeAccountId) return json(res, 409, { error: 'Connect Stripe for this affiliate first.' });
+        const order = state.orders.find(o => o.code === a.code && o.paymentStatus === 'paid' && !state.payouts.some(p => p.id === payoutIdForOrder(o.id) && ['processing', 'paid'].includes(p.status)));
+        if (!order) return json(res, 200, { message: 'No unpaid commission to transfer.' });
+        const sessionId = order.stripeCheckoutSessionId || order.paymentRef;
+        try { await payments.autoTransfer(order.id, await providers.retrievePayment(sessionId)); return json(res, 200, { payout: state.payouts.find(p => p.id === payoutIdForOrder(order.id)) }); }
+        catch (e) { return json(res, 502, { error: e.message }); }
       }
       if (route === '/api/payouts' && req.method === 'POST') {
         if (!admin()) return; const input = await read(req);

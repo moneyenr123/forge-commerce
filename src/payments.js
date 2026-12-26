@@ -1,7 +1,7 @@
 // Payment state transitions are idempotent; provider calls happen outside state mutations.
 import { uid } from './engine.js';
 import { orderStatus } from './commerce.js';
-import { affiliateForCode, affiliateSummary, normalizeAffiliates } from './affiliates.js';
+import { affiliateForCode, affiliateSummary, normalizeAffiliates, payoutIdForOrder } from './affiliates.js';
 
 export function createPayments({ getState, mutate, providers, auth, publicOrder }) {
   const pending = new Map();
@@ -23,6 +23,61 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
   }
   function event(order, text, detail) {
     if (!order.events.some(e => e.text === text && e.detail === detail)) order.events.unshift({ date: Date.now(), text, detail });
+  }
+  const chargeId = session => {
+    const intent = session.payment_intent;
+    const charge = intent?.latest_charge;
+    return typeof charge === 'string' ? charge : charge?.id || '';
+  };
+  async function autoTransfer(orderId, session) {
+    const order = getState().orders.find(o => o.id === orderId);
+    if (!order || order.paymentStatus !== 'paid' || !order.discountId || !providers.stripe || typeof providers.createConnectTransfer !== 'function') return;
+    const referral = affiliateForCode(getState(), order.code);
+    if (!referral || !referral.affiliate.stripeAccountId) return;
+    const a = referral.affiliate;
+    const payoutId = payoutIdForOrder(order.id);
+    const existing = getState().payouts.find(p => p.id === payoutId);
+    if (existing && ['processing', 'paid'].includes(existing.status)) return;
+    const amountCents = Math.round(order.subtotal * a.commission / 100);
+    if (amountCents <= 0) return;
+    const charge = chargeId(session);
+    if (!charge) {
+      mutate(s => {
+        const p = s.payouts.find(p => p.id === payoutId);
+        if (p && p.status === 'failed') { p.error = 'Waiting for the Stripe charge before retrying the commission transfer.'; p.updatedAt = Date.now(); }
+      });
+      console.error('Affiliate payout pending: paid order has no Stripe charge', order.id);
+      return;
+    }
+    await serial('payout:' + payoutId, async () => {
+      const current = getState().orders.find(o => o.id === orderId);
+      const affiliate = getState().affiliates.find(x => x.id === a.id);
+      if (!current || current.paymentStatus !== 'paid' || !affiliate?.stripeAccountId) return;
+      const prior = getState().payouts.find(p => p.id === payoutId);
+      if (prior && ['processing', 'paid'].includes(prior.status)) return;
+      const amount = Math.round(current.subtotal * affiliate.commission / 100);
+      if (amount <= 0) return;
+      mutate(s => {
+        const p = s.payouts.find(p => p.id === payoutId);
+        if (p) { p.status = 'processing'; p.error = ''; p.updatedAt = Date.now(); }
+        else s.payouts.unshift({ id: payoutId, affiliateId: affiliate.id, orderId, amountCents: amount, status: 'processing', date: Date.now(), updatedAt: Date.now(), method: 'Stripe Connect transfer', reference: '', automatic: true });
+      });
+      try {
+        const transfer = await providers.createConnectTransfer({ affiliate, order: current, amountCents: amount, chargeId: charge, idempotency: `forge-affiliate-transfer-${orderId}` });
+        mutate(s => {
+          const p = s.payouts.find(p => p.id === payoutId);
+          if (p) { p.status = 'paid'; p.reference = transfer.id; p.date = Date.now(); p.updatedAt = Date.now(); p.error = ''; }
+          const o = s.orders.find(o => o.id === orderId);
+          if (o) event(o, 'Affiliate commission transferred', 'Stripe · ' + transfer.id + ' · ' + (amount / 100).toFixed(2) + ' USD');
+        });
+      } catch (e) {
+        mutate(s => {
+          const p = s.payouts.find(p => p.id === payoutId);
+          if (p) { p.status = 'failed'; p.error = e.message; p.updatedAt = Date.now(); }
+        });
+        console.error('Affiliate payout failed', orderId, e.message);
+      }
+    });
   }
   async function notify(id, kind) {
     const order = getState().orders.find(o => o.id === id);
@@ -63,6 +118,7 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
     });
     // The email is retried on receipt refresh and webhook redelivery if Resend is unavailable.
     try { await notify(orderId, 'confirmed'); } catch (e) { console.error('Confirmation email pending', e.message); }
+    await autoTransfer(orderId, session);
     return true;
   }
   async function reconcile(order) {
@@ -73,6 +129,14 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
       catch (e) { console.error('Payment reconciliation pending', e.message); }
     } else if (order.notifications?.confirmed?.status !== 'sent') {
       try { await notify(order.id, 'confirmed'); } catch (e) { console.error('Confirmation email pending', e.message); }
+    }
+    if (order.paymentStatus === 'paid') {
+      const referral = affiliateForCode(getState(), order.code);
+      const payout = getState().payouts.find(p => p.id === payoutIdForOrder(order.id));
+      if (referral?.affiliate.stripeAccountId && (!payout || payout.status === 'failed')) {
+        try { await autoTransfer(order.id, await providers.retrievePayment(sessionId)); }
+        catch (e) { console.error('Affiliate payout reconciliation pending', e.message); }
+      }
     }
     return getState().orders.find(o => o.id === order.id);
   }
@@ -194,5 +258,5 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
       return getState().payouts.find(p => p.id === id);
     });
   }
-  return { reconcile, webhook, refund, notify, confirm, inviteAffiliate, payout };
+  return { reconcile, webhook, refund, notify, confirm, inviteAffiliate, payout, autoTransfer };
 }

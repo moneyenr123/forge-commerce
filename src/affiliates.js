@@ -1,4 +1,4 @@
-// Affiliate terms and payout ledger. Recording a payout does not move money.
+// Affiliate terms and payout ledger. Manual ledger entries do not move money; Stripe transfers do.
 import { uid } from './engine.js';
 import { emailAddress } from './commerce.js';
 
@@ -9,6 +9,7 @@ const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, 
 const percent = value => Number.isFinite(Number(value)) && Number(value) > 0 && Number(value) <= 100;
 const codeFor = value => String(value || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
 const payoutId = () => 'payout_' + uid('p').slice(2, 12);
+export const payoutIdForOrder = orderId => 'payout_auto_' + orderId;
 
 export function normalizeAffiliates(state) {
   if (!Array.isArray(state.affiliates)) state.affiliates = [];
@@ -17,6 +18,7 @@ export function normalizeAffiliates(state) {
     a.status = AFFILIATE_STATUS.includes(a.status) ? a.status : a.status === 'pending_verification' ? 'invited' : 'active';
     a.payoutEmail ||= a.email || '';
     if (a.status === 'invited' && !a.invitedAt) a.invitedAt = Date.now();
+    if (a.stripeAccountId) a.stripeAccountId = String(a.stripeAccountId).slice(0, 100);
   }
   return state;
 }
@@ -46,7 +48,7 @@ export function inviteAffiliate(state, input) {
   if (state.affiliates.some(a => a.email?.toLowerCase() === email || a.payoutEmail?.toLowerCase() === email)) throw Error('This email already has an affiliate account.');
   const id = uid('affiliate');
   const affiliate = { id, code, name, email, payoutEmail: email, customerShare, commission, status: 'invited', invitedAt: Date.now(), orders: 0, commissionCents: 0 };
-  const discount = { id, code, kind: 'percentage', value: customerShare, active: true, startsAt: null, endsAt: null, usageLimit: null, used: 0, affiliate: true, customerShare, commission, note: 'Affiliate code. Payouts are recorded manually in the admin ledger.' };
+  const discount = { id, code, kind: 'percentage', value: customerShare, active: true, startsAt: null, endsAt: null, usageLimit: null, used: 0, affiliate: true, customerShare, commission, note: 'Affiliate code. Commission is transferred automatically through Stripe Connect after the affiliate completes onboarding.' };
   state.affiliates.push(affiliate);
   state.discounts.push(discount);
   return affiliate;
@@ -70,7 +72,7 @@ export function recordPayout(state, input) {
   const summary = affiliateSummary(state, a);
   const amountCents = cents(input.amount);
   if (!Number.isInteger(amountCents) || amountCents <= 0 || amountCents > summary.due) throw Error(`Enter a payout amount up to $${(summary.due / 100).toFixed(2)}.`);
-  const payout = { id: payoutId(), affiliateId: a.id, amountCents, status: 'paid', date: Date.now(), method: clean(input.method, 40) || 'Manual payout', reference: clean(input.reference, 120) };
+  const payout = { id: payoutId(), affiliateId: a.id, amountCents, status: 'paid', date: Date.now(), method: clean(input.method, 40) || 'Manual payout', reference: clean(input.reference, 120), manual: true };
   state.payouts.unshift(payout);
   return payout;
 }
@@ -88,7 +90,7 @@ export function affiliateInviteEmail({ affiliate, state, origin, replyTo }) {
   const url = `${origin}/?ref=${encodeURIComponent(affiliate.code)}`;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const subject = `You're invited to the FORGE affiliate program`;
-  const text = [`Hi ${affiliate.name},`, '', `You're invited to share FORGE Men's Hair Care with your audience.`, '', `Your referral code: ${affiliate.code}`, `Your audience gets ${affiliate.customerShare}% off with your code.`, `You earn ${affiliate.commission}% commission on the product subtotal of each paid order, before the customer discount.`, '', 'Refunds reduce the eligible subtotal. Commission is earned when payment is confirmed, not when a checkout is started. Payouts are subject to review and are not automatic deposits.', '', `Share link: ${url}`, '', `Questions? Reply to ${replyTo}.`, '', state.settings.storeName].join('\n');
-  const html = `<div style="background:#0a0a0a;color:#fafafa;padding:32px;font-family:Arial,sans-serif"><h1 style="letter-spacing:.08em">FORGE</h1><h2>You're invited to our affiliate program</h2><p>Hi ${esc(affiliate.name)}, share FORGE Men's Hair Care with your audience.</p><p>Your referral code: <strong>${esc(affiliate.code)}</strong><br>Your audience gets ${affiliate.customerShare}% off with your code.<br>You earn ${affiliate.commission}% commission on the product subtotal of each paid order, before the customer discount.</p><p>Refunds reduce the eligible subtotal. Commission is earned when payment is confirmed, not when a checkout is started. Payouts are subject to review and are not automatic deposits.</p><p><a style="color:#fff" href="${esc(url)}">Share your FORGE link</a></p><p>Questions? Reply to ${esc(replyTo)}.</p></div>`;
+  const text = [`Hi ${affiliate.name},`, '', `You're invited to share FORGE Men's Hair Care with your audience.`, '', `Your referral code: ${affiliate.code}`, `Your audience gets ${affiliate.customerShare}% off with your code.`, `You earn ${affiliate.commission}% commission on the product subtotal of each paid order, before the customer discount.`, '', 'Refunds reduce the eligible subtotal. Commission is earned when payment is confirmed, not when a checkout is started. After you complete Stripe Connect onboarding, each paid order automatically sends your commission to your Stripe balance. Stripe then pays out to your bank on its payout schedule.', '', ...(origin.onboardingUrl ? [`Set up payouts with Stripe: ${origin.onboardingUrl}`, ''] : []), `Share link: ${url}`, '', `Questions? Reply to ${replyTo}.`, '', state.settings.storeName].join('\n');
+  const html = `<div style="background:#0a0a0a;color:#fafafa;padding:32px;font-family:Arial,sans-serif"><h1 style="letter-spacing:.08em">FORGE</h1><h2>You're invited to our affiliate program</h2><p>Hi ${esc(affiliate.name)}, share FORGE Men's Hair Care with your audience.</p><p>Your referral code: <strong>${esc(affiliate.code)}</strong><br>Your audience gets ${affiliate.customerShare}% off with your code.<br>You earn ${affiliate.commission}% commission on the product subtotal of each paid order, before the customer discount.</p><p>Refunds reduce the eligible subtotal. Commission is earned when payment is confirmed, not when a checkout is started. After you complete Stripe Connect onboarding, each paid order automatically sends your commission to your Stripe balance. Stripe then pays out to your bank on its payout schedule.</p>${origin.onboardingUrl ? `<p><a style="color:#fff" href="${esc(origin.onboardingUrl)}">Set up payouts with Stripe</a></p>` : ''}<p><a style="color:#fff" href="${esc(url)}">Share your FORGE link</a></p><p>Questions? Reply to ${esc(replyTo)}.</p></div>`;
   return { from: origin.from, to: [affiliate.email], reply_to: replyTo, subject, html, text };
 }

@@ -67,3 +67,33 @@ test('removing an affiliate keeps other codes and refuses affiliates with payout
   removeAffiliate(state, a.id); assert.deepEqual(state.affiliates.map(x => x.id), [b.id]); assert.deepEqual(state.discounts.map(x => x.code), ['MAYA15']);
   state.payouts.push({ id: 'payout_old', affiliateId: b.id, amountCents: 100, status: 'paid' }); assert.throws(() => removeAffiliate(state, b.id), /orders or payouts/); assert.equal(state.affiliates.length, 1);
 });
+
+test('paid affiliate orders transfer commission once, retry failures, and leave unconnected affiliates due', async () => {
+  const state = seed(); normalizeAffiliates(state);
+  const a = invite(state, { commission: 20 });
+  const calls = [];
+  let fail = false;
+  const providers = {
+    stripe: true,
+    send: async () => 'email_1',
+    retrievePayment: async () => ({ id: 'cs_1', mode: 'payment', payment_status: 'paid', currency: 'usd', amount_total: state.orders[0].total, metadata: { order_id: state.orders[0].id }, client_reference_id: state.orders[0].id, payment_intent: { id: 'pi_1', latest_charge: { id: 'ch_1' } } }),
+    createConnectTransfer: async input => { calls.push(input); if (fail) { fail = false; throw Error('Stripe temporarily unavailable'); } return { id: 'tr_1' }; },
+  };
+  const payments = createPayments({ getState: () => state, mutate: fn => fn(state), providers, auth: {}, publicOrder: o => o });
+  const o = order(state);
+  const session = { ...paid(o, state), payment_intent: { id: 'pi_1', latest_charge: { id: 'ch_1' } } };
+  const commission = Math.round(o.subtotal * a.commission / 100);
+  assert.ok(commission > 0);
+  await payments.confirm(o.id, session);
+  assert.equal(calls.length, 0); assert.equal(affiliateSummary(state, a).due, commission);
+  a.stripeAccountId = 'acct_affiliate';
+  fail = true;
+  await payments.confirm(o.id, session);
+  assert.equal(calls.length, 1); assert.equal(calls[0].amountCents, commission); assert.equal(calls[0].chargeId, 'ch_1');
+  assert.equal(state.payouts[0].status, 'failed'); assert.equal(affiliateSummary(state, a).due, 0);
+  await payments.confirm(o.id, session);
+  await payments.confirm(o.id, session);
+  assert.equal(calls.length, 2); assert.equal(state.payouts.length, 1); assert.equal(state.payouts[0].status, 'paid'); assert.equal(state.payouts[0].reference, 'tr_1');
+  assert.equal(affiliateSummary(state, a).paid, commission); assert.equal(affiliateSummary(state, a).due, 0);
+  assert.equal(a.orders, 1); assert.equal(a.commissionCents, commission);
+});

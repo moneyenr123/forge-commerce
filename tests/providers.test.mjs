@@ -146,3 +146,37 @@ test('email content escapes customer input and only links to HTTPS tracking URLs
   await providers.send(order, 'shipped', 'test-email');
   assert.match(calls.at(-1).body.html, /href="https:\/\/tools\.usps\.com\/go\/TrackConfirmAction\?tLabels=94001&amp;x=&quot;"/);
 });
+
+test('Stripe Connect creates recipient accounts, onboarding links, and transfers tied to the paid charge', async () => {
+  const calls = [];
+  const providers = createProviders({ STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' }, async (url, options) => {
+    calls.push({ url, options, body: options.body instanceof URLSearchParams ? Object.fromEntries(options.body) : JSON.parse(options.body || '{}') });
+    if (url.endsWith('/v2/core/accounts')) return response({ id: 'acct_affiliate' });
+    if (url.includes('/v2/core/accounts/acct_affiliate?')) return response({ id: 'acct_affiliate', configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: 'active' } } } } } });
+    if (url.endsWith('/v2/core/account_links')) return response({ url: 'https://connect.stripe.com/setup/e/acct_affiliate/abc' });
+    if (url.endsWith('/v1/transfers')) return response({ id: 'tr_affiliate' });
+    throw Error('Unexpected provider URL ' + url);
+  });
+  const affiliate = { id: 'affiliate_1', name: 'Maya Reviewer', email: 'maya@example.com', payoutEmail: 'maya@example.com', code: 'MAYA15', stripeAccountId: 'acct_affiliate' };
+  const account = await providers.createConnectAccount(affiliate);
+  assert.equal(account.id, 'acct_affiliate');
+  const create = calls[0];
+  assert.equal(create.options.headers['Idempotency-Key'], 'forge-connect-account-affiliate_1');
+  assert.equal(create.body.dashboard, 'express');
+  assert.equal(create.body.defaults.responsibilities.fees_collector, 'application');
+  assert.equal(create.body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
+  const link = await providers.createConnectOnboardingLink('acct_affiliate', 'https://shop.example/return', 'https://shop.example/refresh');
+  assert.match(link.url, /^https:\/\/connect\.stripe\.com/);
+  const linkCall = calls[1];
+  assert.equal(linkCall.body.use_case.type, 'account_onboarding');
+  assert.equal(linkCall.body.use_case.account_onboarding.return_url, 'https://shop.example/return');
+  assert.equal(linkCall.body.use_case.account_onboarding.refresh_url, 'https://shop.example/refresh');
+  const transfer = await providers.createConnectTransfer({ affiliate, order: { id: 'order_1' }, amountCents: 220, chargeId: 'ch_1', idempotency: 'forge-affiliate-transfer-order_1' });
+  assert.equal(transfer.id, 'tr_affiliate');
+  const transferCall = calls[2];
+  assert.equal(transferCall.options.headers['Idempotency-Key'], 'forge-affiliate-transfer-order_1');
+  assert.equal(transferCall.body.amount, '220');
+  assert.equal(transferCall.body.destination, 'acct_affiliate');
+  assert.equal(transferCall.body.source_transaction, 'ch_1');
+  assert.equal(transferCall.body.transfer_group, 'forge_order_order_1');
+});

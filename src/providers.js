@@ -70,7 +70,7 @@ export function createProviders(env = process.env, fetchImpl = fetch) {
     return { id: session.id, url: session.url, amountTotal: session.amount_total };
   }
   async function retrievePayment(id) {
-    return call('https://api.stripe.com/v1/checkout/sessions/' + encodeURIComponent(id) + '?expand[]=payment_intent', { headers: { Authorization: 'Bearer ' + stripeKey } }, 'Stripe');
+    return call('https://api.stripe.com/v1/checkout/sessions/' + encodeURIComponent(id) + '?expand[]=payment_intent&expand[]=payment_intent.latest_charge', { headers: { Authorization: 'Bearer ' + stripeKey } }, 'Stripe');
   }
   function verifyWebhook(body, signature) {
     if (!webhookSecret) throw new ProviderError('Webhook is not configured.', 503, 'webhook_unconfigured');
@@ -86,6 +86,42 @@ export function createProviders(env = process.env, fetchImpl = fetch) {
     if (!/^pi_[A-Za-z0-9_]+$/.test(payment)) throw new ProviderError('This order has no Stripe PaymentIntent to refund.', 409);
     const data = await call('https://api.stripe.com/v1/refunds', { method: 'POST', headers: { Authorization: 'Bearer ' + stripeKey, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': idempotency }, body: new URLSearchParams({ payment_intent: payment, amount: String(amount), reason: 'requested_by_customer', 'metadata[order_id]': order.id }) }, 'Stripe');
     if (!['pending', 'succeeded'].includes(data.status)) throw new ProviderError('Stripe did not confirm the refund. Please check Stripe before trying again.', 502);
+    return data;
+  }
+  const stripeHeaders = (idempotency, extra = {}) => ({ Authorization: 'Bearer ' + stripeKey, ...(idempotency ? { 'Idempotency-Key': idempotency } : {}), ...extra });
+  async function createConnectAccount(affiliate) {
+    if (!stripeKey) throw new ProviderError('Stripe is not configured yet.', 503, 'stripe_unconfigured');
+    const data = await call('https://api.stripe.com/v2/core/accounts', { method: 'POST', headers: stripeHeaders(`forge-connect-account-${affiliate.id}`, { 'Content-Type': 'application/json', 'Stripe-Version': '2026-12-16.endive' }), body: JSON.stringify({
+      contact_email: affiliate.payoutEmail || affiliate.email,
+      display_name: affiliate.name,
+      dashboard: 'express',
+      defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'application', requirements_collector: 'stripe' } },
+      configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
+      metadata: { forge_affiliate_id: affiliate.id, forge_affiliate_code: affiliate.code },
+      include: ['configuration.recipient', 'requirements', 'defaults'],
+    }) }, 'Stripe');
+    if (!/^acct_[A-Za-z0-9_]+$/.test(data.id || '')) throw new ProviderError('Stripe did not return a connected account.', 502);
+    return data;
+  }
+  async function retrieveConnectAccount(accountId) {
+    if (!stripeKey) throw new ProviderError('Stripe is not configured yet.', 503, 'stripe_unconfigured');
+    if (!/^acct_[A-Za-z0-9_]+$/.test(accountId || '')) throw new ProviderError('Affiliate has no Stripe account.', 409);
+    return call(`https://api.stripe.com/v2/core/accounts/${encodeURIComponent(accountId)}?include[]=configuration.recipient&include[]=requirements`, { headers: stripeHeaders('', { 'Stripe-Version': '2026-12-16.endive' }) }, 'Stripe');
+  }
+  async function createConnectOnboardingLink(accountId, returnUrl, refreshUrl) {
+    if (!stripeKey) throw new ProviderError('Stripe is not configured yet.', 503, 'stripe_unconfigured');
+    const data = await call('https://api.stripe.com/v2/core/account_links', { method: 'POST', headers: stripeHeaders('', { 'Content-Type': 'application/json', 'Stripe-Version': '2026-12-16.endive' }), body: JSON.stringify({ account: accountId, use_case: { type: 'account_onboarding', account_onboarding: { return_url: returnUrl, refresh_url: refreshUrl } } }) }, 'Stripe');
+    if (!/^https:\/\//.test(data.url || '')) throw new ProviderError('Stripe did not return an onboarding link.', 502);
+    return data;
+  }
+  async function createConnectTransfer({ affiliate, order, amountCents, chargeId, idempotency }) {
+    if (!stripeKey) throw new ProviderError('Stripe is not configured yet.', 503, 'stripe_unconfigured');
+    if (!affiliate.stripeAccountId || !/^acct_[A-Za-z0-9_]+$/.test(affiliate.stripeAccountId)) throw new ProviderError('Affiliate has not connected Stripe yet.', 409);
+    if (!Number.isInteger(amountCents) || amountCents <= 0) throw new ProviderError('Commission amount is invalid.', 409);
+    if (!/^(ch|py)_[A-Za-z0-9_]+$/.test(chargeId || '')) throw new ProviderError('Paid order has no Stripe charge to fund the commission.', 409);
+    const params = new URLSearchParams({ amount: String(amountCents), currency: 'usd', destination: affiliate.stripeAccountId, source_transaction: chargeId, transfer_group: `forge_order_${order.id}`, 'metadata[order_id]': order.id, 'metadata[affiliate_id]': affiliate.id, 'metadata[affiliate_code]': affiliate.code });
+    const data = await call('https://api.stripe.com/v1/transfers', { method: 'POST', headers: stripeHeaders(idempotency, { 'Content-Type': 'application/x-www-form-urlencoded' }), body: params }, 'Stripe');
+    if (!/^tr_[A-Za-z0-9_]+$/.test(data.id || '')) throw new ProviderError('Stripe did not return a transfer.', 502);
     return data;
   }
   async function sendMessage(message, key) {
@@ -106,5 +142,5 @@ export function createProviders(env = process.env, fetchImpl = fetch) {
     const html = `<div style="background:#0a0a0a;color:#fafafa;padding:32px;font-family:Arial,sans-serif"><h1 style="letter-spacing:.08em">FORGE</h1><h2>${isShipped ? 'Your order is on its way.' : 'Order confirmed'}</h2><p>${isShipped ? 'Your order has shipped.' : 'Thank you. We received your payment and are preparing your order.'}</p><p>Order #${order.number}</p><pre style="white-space:pre-wrap;font:inherit">${esc(itemRows)}</pre><p>Subtotal: $${(order.subtotal / 100).toFixed(2)}${order.discount ? '<br>Discount: -$' + (order.discount / 100).toFixed(2) : ''}<br>Shipping: $${(order.shipping / 100).toFixed(2)}${order.tax ? '<br>Tax: $' + (order.tax / 100).toFixed(2) : ''}<br><strong>Total: $${(order.total / 100).toFixed(2)}</strong></p><p>Shipping to ${esc(order.name)}, ${esc(order.address.address1)}${order.address.address2 ? ', ' + esc(order.address.address2) : ''}, ${esc(order.address.city)}, ${esc(order.address.region)} ${esc(order.address.zip)}</p>${tracking ? `<p>${esc(tracking.carrier)} · ${esc(tracking.tracking)}${trackUrl ? ` · <a style="color:#fff" href="${esc(trackUrl)}">Track your package</a>` : ''}</p>` : ''}<p><a style="color:#fff" href="${origin}/order/${order.id}#${order.receiptToken}">View your order</a></p><p>Questions? Reply to ${esc(replyTo)}.</p></div>`;
     return sendMessage({ from, to: [order.email], reply_to: replyTo, subject, html, text }, key);
   }
-  return { stripe, shipping, email, rates, createPayment, retrievePayment, verifyWebhook, refund, send, sendMessage };
+  return { stripe, shipping, email, rates, createPayment, retrievePayment, verifyWebhook, refund, send, sendMessage, createConnectAccount, retrieveConnectAccount, createConnectOnboardingLink, createConnectTransfer };
 }
