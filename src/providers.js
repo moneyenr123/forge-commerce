@@ -95,7 +95,7 @@ export function createProviders(env = process.env, fetchImpl = fetch) {
       contact_email: affiliate.payoutEmail || affiliate.email,
       display_name: affiliate.name,
       dashboard: 'express',
-      defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'application', requirements_collector: 'stripe' } },
+      defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'application' } },
       configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
       metadata: { forge_affiliate_id: affiliate.id, forge_affiliate_code: affiliate.code },
       include: ['configuration.recipient', 'requirements', 'defaults'],

@@ -164,6 +164,8 @@ test('Stripe Connect creates recipient accounts, onboarding links, and transfers
   assert.equal(create.options.headers['Idempotency-Key'], 'forge-connect-account-affiliate_1');
   assert.equal(create.body.dashboard, 'express');
   assert.equal(create.body.defaults.responsibilities.fees_collector, 'application');
+  assert.equal(create.body.defaults.responsibilities.losses_collector, 'application');
+  assert.equal('requirements_collector' in create.body.defaults.responsibilities, false);
   assert.equal(create.body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
   const link = await providers.createConnectOnboardingLink('acct_affiliate', 'https://shop.example/return', 'https://shop.example/refresh');
   assert.match(link.url, /^https:\/\/connect\.stripe\.com/);
