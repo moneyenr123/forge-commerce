@@ -27,6 +27,8 @@ test('invitation creates a unique code and sends an escaped Resend message with 
   const origin = 'https://forgehaircare.store';
   const message = affiliateInviteEmail({ affiliate: a, state, origin, replyTo: 'reply@example.com' });
   assert.match(message.html, /Maya &lt;Reviewer&gt;/); assert.match(message.text, /https:\/\/forgehaircare\.store\/\?ref=MAYA15/);
+  const providerInvite = affiliateInviteEmail({ affiliate: a, state, origin: { url: 'https://forgehaircare.store', from: 'FORGE <orders@forgehaircare.store>' }, replyTo: 'reply@example.com' });
+  assert.match(providerInvite.html, /href="https:\/\/forgehaircare\.store\/affiliate"/); assert.match(providerInvite.html, /href="https:\/\/forgehaircare\.store\/\?ref=MAYA15"/); assert.doesNotMatch(providerInvite.html, /\[object Object\]/);
   await payments.inviteAffiliate(a, message); await payments.inviteAffiliate(a, message);
   assert.equal(calls.length, 1); assert.equal(calls[0].key, 'forge-affiliate-invite-' + a.id); assert.deepEqual(calls[0].body.to, ['maya@example.com']); assert.equal(a.invite.status, 'sent');
   assert.match(message.text, /dashboard: https:\/\/forgehaircare\.store\/affiliate/);
@@ -46,6 +48,7 @@ test('paid referred orders email the owner a Venmo reminder once; sending it is 
   assert.match(reminder.body.text, /Send \$2\.20 on Venmo to Maya Reviewer \(@Matthew-Lanziero\)/);
   assert.match(reminder.body.text, /https:\/\/venmo\.com\/u\/Matthew-Lanziero\?txn=pay&amount=2\.20&note=FORGE%20MAYA15%20%23100/);
   assert.match(reminder.body.text, /has not sent the money/);
+  assert.match(reminder.body.text, /Affiliate dashboard: https:\/\/forgehaircare\.store\/affiliate/); assert.match(reminder.body.html, /href="https:\/\/forgehaircare\.store\/affiliate"/); assert.doesNotMatch(reminder.body.html, /\[object Object\]/);
   await payments.confirm(o.id, paid(o, state)); await payments.reconcile(o);
   assert.equal(calls.filter(c => c.key === 'forge-venmo-due-' + o.id).length, 1);
   recordPayout(state, { affiliateId: a.id, amount: '2.20', method: 'Venmo', reference: 'Venmo · @Matthew-Lanziero' });

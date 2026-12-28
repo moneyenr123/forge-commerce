@@ -48,7 +48,7 @@ async function onboardingLink(a) {
   return link.url;
 }
 async function inviteMessage(a) {
-  const message = affiliateInviteEmail({ affiliate: a, state, origin: { from: process.env.FORGE_EMAIL_FROM || "FORGE <orders@forgehaircare.store>" }, replyTo: process.env.FORGE_REPLY_TO || 'Forgehaircare@gmail.com' });
+  const message = affiliateInviteEmail({ affiliate: a, state, origin: { url: publicOrigin(), from: process.env.FORGE_EMAIL_FROM || "FORGE <orders@forgehaircare.store>" }, replyTo: process.env.FORGE_REPLY_TO || 'Forgehaircare@gmail.com' });
   return message;
 }
 function affiliateSession(req) {

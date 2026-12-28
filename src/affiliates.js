@@ -64,12 +64,13 @@ export function queueVenmoDue(state, order) {
 }
 
 export function venmoDueEmail({ due, order, affiliate, state, origin, replyTo }) {
+  const site = typeof origin === 'string' ? origin.replace(/\/$/, '') : (origin?.url || 'https://forgehaircare.store');
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const amount = (due.amountCents / 100).toFixed(2);
   const handle = venmoHandle(state.settings.affiliateVenmo || DEFAULT_VENMO_HANDLE);
   const note = `FORGE ${affiliate.code} #${order.number}`;
   const url = venmoPaymentUrl(handle, due.amountCents, note);
-  const dashboard = `${origin}/affiliate`;
+  const dashboard = `${site}/affiliate`;
   const subject = `Venmo payout due: $${amount} to ${affiliate.name} · ${affiliate.code}`;
   const text = [`FORGE order #${order.number} was paid with referral code ${affiliate.code}.`, '', `Send $${amount} on Venmo to ${affiliate.name} (${handle}).`, `Venmo payment link: ${url}`, `Payment note: ${note}`, '', `Commission: ${affiliate.commission}% of the $${(order.subtotal / 100).toFixed(2)} product subtotal, before the customer discount.`, 'This is a reminder only. Forge has not sent the money. After paying, mark the payout paid in Forge to update the ledger.', '', `Affiliate dashboard: ${dashboard}`, '', `Questions? Reply to ${replyTo}.`].join('\n');
   const html = `<div style="background:#0a0a0a;color:#fafafa;padding:32px;font-family:Arial,sans-serif"><h1 style="letter-spacing:.08em">FORGE</h1><h2>Venmo payout due</h2><p>Order #${order.number} was paid with code <strong>${esc(affiliate.code)}</strong>.</p><p style="font-size:24px"><strong>Send $${amount} to ${esc(affiliate.name)}</strong><br>Venmo: ${esc(handle)}</p><p><a style="color:#fff" href="${esc(url)}">Open Venmo with the amount and note</a></p><p>Commission: ${affiliate.commission}% of the $${(order.subtotal / 100).toFixed(2)} product subtotal, before the customer discount.</p><p>This is a reminder only. Forge has not sent the money. After paying, mark the payout paid in Forge to update the ledger.</p><p><a style="color:#fff" href="${esc(dashboard)}">Open the affiliate dashboard</a></p></div>`;
@@ -127,8 +128,9 @@ export function setPayoutStatus(state, id, status) {
 }
 
 export function affiliateInviteEmail({ affiliate, state, origin, replyTo }) {
-  const url = `${origin}/?ref=${encodeURIComponent(affiliate.code)}`;
-  const dashboard = `${origin}/affiliate`;
+  const site = typeof origin === 'string' ? origin.replace(/\/$/, '') : (origin?.url || 'https://forgehaircare.store');
+  const url = `${site}/?ref=${encodeURIComponent(affiliate.code)}`;
+  const dashboard = `${site}/affiliate`;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const subject = `You're invited to the FORGE affiliate program`;
   const text = [`Hi ${affiliate.name},`, '', `You're invited to share FORGE Men's Hair Care with your audience.`, '', `Your referral code: ${affiliate.code}`, `Your audience gets ${affiliate.customerShare}% off with your code.`, `You earn ${affiliate.commission}% commission on the product subtotal of each paid order, before the customer discount.`, '', 'Refunds reduce the eligible subtotal. Commission is earned when payment is confirmed, not when a checkout is started. FORGE sends your commission by Venmo. Sign in to your private affiliate dashboard with your email to see your referral link, paid orders, commission and payout history. You can install it as an app on your phone or computer.', '', `Affiliate dashboard: ${dashboard}`, `Share link: ${url}`, '', `Questions? Reply to ${replyTo}.`, '', state.settings.storeName].join('\n');

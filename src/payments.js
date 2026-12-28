@@ -104,7 +104,7 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
       mutate(s => { const d = s.venmoDue.find(d => d.id === due.id); if (d) d.notification = { ...d.notification, status: 'sending', attempts: (d.notification?.attempts || 0) + 1 }; });
       try {
         const affiliate = getState().affiliates.find(a => a.id === due.affiliateId);
-        const messageId = await providers.sendVenmoDue({ due, order, affiliate, state: getState(), origin: providers.origin || {}, replyTo: providers.replyTo || '' });
+        const messageId = await providers.sendVenmoDue({ due, order, affiliate, state: getState(), origin: { url: providers.origin || 'https://forgehaircare.store' }, replyTo: providers.replyTo || '' });
         mutate(s => { const d = s.venmoDue.find(d => d.id === due.id); if (d) d.notification = { status: 'sent', messageId, date: Date.now() }; });
       } catch (e) {
         mutate(s => { const d = s.venmoDue.find(d => d.id === due.id); if (d) d.notification = { status: 'failed', error: e.message, date: Date.now() }; });

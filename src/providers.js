@@ -135,7 +135,7 @@ export function createProviders(env = process.env, fetchImpl = fetch) {
   }
   async function sendVenmoDue({ due, order, affiliate, state, origin, replyTo }) {
     if (!email) throw new ProviderError('Order email is not configured yet.', 503, 'email_unconfigured');
-    const message = venmoDueEmail({ due, order, affiliate, state, origin: { ...origin, from, owner, replyTo }, replyTo });
+    const message = venmoDueEmail({ due, order, affiliate, state, origin: { url: typeof origin === 'string' ? origin : (origin?.url || origin), from, owner, replyTo }, replyTo });
     return sendMessage(message, `forge-venmo-due-${order.id}`);
   }
   async function send(order, kind, key) {

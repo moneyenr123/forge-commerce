@@ -1,5 +1,5 @@
 // FORGE's app shell. Never cache /api responses: orders, earnings and sessions must stay fresh.
-const VERSION = 'forge-shell-v1';
+const VERSION = 'forge-shell-v2';
 const OFFLINE = '/offline.html';
 const CORE = [OFFLINE, '/forge/wordmark.png', '/forge/logo.png', '/forge/pwa/icon-192.png'];
 self.addEventListener('install', event => {
