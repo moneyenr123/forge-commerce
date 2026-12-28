@@ -46,7 +46,7 @@ export function createAuth(env = process.env) {
     const [payload, signature, extra] = cookie(req, name).split('.');
     // Receipts are read from the URL hash and sent in a header, not as a cookie.
     if (!payload || !signature || extra || !safeEqual(signature, sign(payload))) return null;
-    try { const data = JSON.parse(Buffer.from(payload, 'base64url').toString()); const now = Date.now(); const maxLifetime = (purpose === 'receipt' ? 30 * 24 : 24) * 60 * 60 * 1000; if (data.exp > now && data.exp - now <= maxLifetime && data.user === username && data.purpose === purpose) return data; return null;
+    try { const data = JSON.parse(Buffer.from(payload, 'base64url').toString()); const now = Date.now(); const maxLifetime = (purpose === 'receipt' || purpose === 'affiliate' ? 30 * 24 : 24) * 60 * 60 * 1000; if (data.exp > now && data.exp - now <= maxLifetime && data.user === username && data.purpose === purpose) return data; return null;
     } catch { return null; }
   };
   const cookieHeader = (value, maxAge = SESSION_SECONDS) => `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;

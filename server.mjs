@@ -9,7 +9,8 @@ import { publicOrder, publicState } from './src/public.js';
 import { createProviders } from './src/providers.js';
 import { createPayments } from './src/payments.js';
 import { addressInput, customerAddress, emailAddress, rateSnapshot } from './src/commerce.js';
-import { normalizeAffiliates, inviteAffiliate as addAffiliate, setAffiliateStatus, recordPayout, setPayoutStatus, affiliateInviteEmail, affiliateForCode, payoutIdForOrder } from './src/affiliates.js';
+import { normalizeAffiliates, inviteAffiliate as addAffiliate, setAffiliateStatus, recordPayout, setPayoutStatus, affiliateInviteEmail, affiliateForCode, payoutIdForOrder, affiliateSummary, venmoHandle, venmoProfileUrl, venmoDueForOrder, queueVenmoDue } from './src/affiliates.js';
+import { randomBytes } from 'node:crypto';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.MERIDIAN_DATA_DIR || path.join(root, 'data');
 const file = path.join(dataDir, 'store.json');
@@ -20,7 +21,9 @@ normalizeAffiliates(state);
 const save = () => { fs.mkdirSync(dataDir, { recursive: true }); const temp = file + '.tmp'; fs.writeFileSync(temp, JSON.stringify(state, null, 2), { mode: 0o600 }); fs.renameSync(temp, file); };
 const mutate = fn => { fn(state); save(); };
 const COOKIE = 'forge_admin';
+const AFFILIATE_COOKIE = 'forge_affiliate';
 const auth = createAuth(process.env);
+const affiliateAuth = createAuth({ ...process.env, FORGE_ADMIN_USER: 'affiliate' });
 const providers = createProviders(process.env);
 const payments = createPayments({ getState: () => state, mutate, providers, auth, publicOrder });
 const live = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET && state.settings.integrations.stripe === true);
@@ -45,10 +48,32 @@ async function onboardingLink(a) {
   return link.url;
 }
 async function inviteMessage(a) {
-  let onboardingUrl = '';
-  try { onboardingUrl = await onboardingLink(a); } catch (e) { console.error('Stripe onboarding link pending', e.message); }
-  const message = affiliateInviteEmail({ affiliate: a, state, origin: { from: process.env.FORGE_EMAIL_FROM || "FORGE <orders@forgehaircare.store>", onboardingUrl }, replyTo: process.env.FORGE_REPLY_TO || 'Forgehaircare@gmail.com' });
+  const message = affiliateInviteEmail({ affiliate: a, state, origin: { from: process.env.FORGE_EMAIL_FROM || "FORGE <orders@forgehaircare.store>" }, replyTo: process.env.FORGE_REPLY_TO || 'Forgehaircare@gmail.com' });
   return message;
+}
+function affiliateSession(req) {
+  if (!auth.enabled) return null;
+  const raw = affiliateAuth.cookie(req, AFFILIATE_COOKIE);
+  if (!raw) return null;
+  // verified() is scoped to the admin cookie; keep the affiliate cookie separate and enforce its own lifetime.
+  const data = affiliateAuth.verified({ headers: { cookie: `forge_admin=${raw}` } }, 'forge_admin', 'affiliate');
+  return data && data.exp - Date.now() <= 30 * 24 * 60 * 60 * 1000 ? state.affiliates.find(a => a.id === data.nonce) || null : null;
+}
+function affiliateDashboard(a) {
+ const summary = affiliateSummary(state, a);
+  const orders = state.orders.filter(o => o.code === a.code && o.paymentProvider === 'stripe' && o.paymentStatus !== 'pending').map(o => {
+   const due = venmoDueForOrder(state, o);
+   const commissionCents = Math.round(o.subtotal * a.commission / 100);
+   const refunded = o.refunds.reduce((sum, r) => sum + r.amount, 0);
+    return { id: o.id, number: o.number, date: o.date, paymentStatus: o.paymentStatus, status: o.status, items: o.items.map(({ title, quantity }) => ({ title, quantity })), subtotal: o.subtotal, discount: o.discount, commissionCents, refunded, payoutStatus: due?.status || 'due', payoutDate: due?.paidAt || null, payoutId: due?.payoutId || null };
+ });
+ const payouts = state.payouts.filter(p => p.affiliateId === a.id).map(({ id, orderId, amountCents, status, date, paidAt, method, reference, affiliateConfirmedAt }) => ({ id, orderId, amountCents, status, date, paidAt, method, reference, affiliateConfirmedAt }));
+ return {
+   affiliate: { id: a.id, name: a.name, code: a.code, email: a.email, status: a.status, customerShare: a.customerShare, commission: a.commission },
+   store: { name: state.settings.storeName, origin: publicOrigin(), freeShipping: state.settings.freeShipping, shipping: state.settings.shipping },
+   products: state.products.filter(p => p.published && p.status === 'active').map(({ id, title, handle, price, kind, images }) => ({ id, title, handle, price, kind, image: images[0] })),
+   summary, orders, payouts,
+ };
 }
 const checkoutKey = (input, scope) => `${scope}:${input.cartId}:${input.email}:${input.code || ''}:${input.shippingMethod}:${input.address1}:${input.address2 || ''}:${input.city}:${input.region}:${input.zip}:${JSON.stringify(input.lines)}`;
 const checkoutError = (res, error, status = 422) => json(res, status, { error: error.message, code: error.code || 'checkout_error' });
@@ -63,7 +88,7 @@ const checkoutLock = async (key, work) => {
 };
 if (process.env.NODE_ENV === 'production' && !auth.enabled) throw Error('Production requires FORGE_ADMIN_USER, FORGE_ADMIN_PASSWORD_HASH and FORGE_SESSION_SECRET. Run npm run admin:password.');
 const json = (res, status, data, extra = {}) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra }); res.end(JSON.stringify(data)); };
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 const read = async req => { const chunks = []; let size = 0; for await (const chunk of req) { size += chunk.length; if (size > 2_000_000) throw Error('Request body too large'); chunks.push(chunk); } try { return JSON.parse(Buffer.concat(chunks).toString() || '{}'); } catch { throw Error('Invalid JSON'); } };
 export function createServer(port = Number(process.env.PORT) || 4180, host = process.env.HOST || '127.0.0.1') {
   const dist = path.join(root, 'dist');
@@ -119,7 +144,7 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
         const products = next.products.map(p => { const prior = liveProducts.find(l => l.id === p.id); return prior && p.kind !== 'bundle' && p.stock === undefined ? { ...p, stock: prior.stock } : p; });
         const liveEventKey = e => e.type + ':' + e.orderId + ':' + e.cents;
         const events = [...state.events.filter(e => e.type === 'order_paid' || e.type === 'refund'), ...(next.events || []).filter(e => e.type !== 'order_paid' && e.type !== 'refund' && !state.events.some(l => liveEventKey(l) === liveEventKey(e)))];
-        state = { ...state, ...next, products, orders: merged, affiliates, payouts, events, settings: normalizeSettings(next.settings) }; delete state.checkout; normalizeAffiliates(state); save(); return json(res, 200, { ok: true, checkout: checkoutState() });
+        state = { ...state, ...next, products, orders: merged, affiliates, payouts, events, venmoDue: state.venmoDue, settings: normalizeSettings(next.settings) }; delete state.checkout; normalizeAffiliates(state); save(); return json(res, 200, { ok: true, checkout: checkoutState() });
       }
       if (route === '/api/reset' && req.method === 'POST') { if (!admin()) return; if (state.orders.some(o => o.paymentProvider === 'stripe')) return json(res, 409, { error: 'Live orders exist. Export or archive the store before resetting; reset is available for preview stores without Stripe orders.' }); state = seed(); save(); return json(res, 200, state); }
       if (route === '/api/reset') return json(res, 405, { error: 'Method not allowed' });
@@ -180,9 +205,71 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
         try { await payments.autoTransfer(order.id, await providers.retrievePayment(sessionId)); return json(res, 200, { payout: state.payouts.find(p => p.id === payoutIdForOrder(order.id)) }); }
         catch (e) { return json(res, 502, { error: e.message }); }
       }
+      if (route === '/api/affiliates/venmo' && req.method === 'POST') {
+        if (!admin()) return;
+        try { const { handle } = await read(req); state.settings.affiliateVenmo = venmoHandle(handle); save(); return json(res, 200, { handle: state.settings.affiliateVenmo }); }
+        catch (e) { return json(res, 422, { error: e.message }); }
+      }
+      if (route === '/api/affiliates/venmo/retry' && req.method === 'POST') {
+        if (!admin()) return; const { orderId } = await read(req);
+        const order = state.orders.find(o => o.id === orderId);
+        if (!order || !venmoDueForOrder(state, order)) return json(res, 404, { error: 'Venmo payout reminder not found.' });
+        if (!providers.email) return json(res, 503, { error: 'Email is not configured yet.' });
+        try { await payments.notifyVenmoDue(orderId); return json(res, 200, { due: venmoDueForOrder(state, order) }); }
+        catch (e) { return checkoutError(res, e, e.status || 502); }
+      }
+      if (route === '/api/affiliate/session' && req.method === 'GET') {
+        const a = affiliateSession(req);
+        return json(res, 200, { authenticated: Boolean(a), email: a?.email || '', csrfToken: affiliateAuth.token(req, 'csrf', 24 * 60 * 60, 'csrf'), ...(a ? { dashboard: affiliateDashboard(a) } : {}) });
+      }
+      if (route === '/api/affiliate/login' && req.method === 'POST') {
+        const ip = req.socket.remoteAddress || 'unknown';
+        if (auth.limited(ip)) return json(res, 429, { error: 'Too many sign-in attempts. Try again in 15 minutes.' });
+        const { email } = await read(req);
+        const normalized = emailAddress(email || '');
+        const a = state.affiliates.find(a => a.email?.toLowerCase() === normalized);
+        if (!a) { auth.failed(ip); return json(res, 401, { error: 'No affiliate dashboard found for that email. Use the email on your invitation.' }); }
+        const token = affiliateAuth.token(req, a.id, 30 * 24 * 60 * 60, 'affiliate');
+        return json(res, 200, { authenticated: true, email: a.email, csrfToken: affiliateAuth.token(req, 'csrf', 24 * 60 * 60, 'csrf'), dashboard: affiliateDashboard(a) }, { 'Set-Cookie': `${AFFILIATE_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 60 * 60}${auth.secure ? '; Secure' : ''}` });
+      }
+      if (route === '/api/affiliate/logout' && req.method === 'POST') {
+        return json(res, 200, { authenticated: false }, { 'Set-Cookie': `${AFFILIATE_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${auth.secure ? '; Secure' : ''}` });
+      }
+      if (route === '/api/affiliate/dashboard' && req.method === 'GET') {
+        const a = affiliateSession(req);
+        if (!a) return json(res, 401, { error: 'Sign in to your affiliate dashboard.' });
+        return json(res, 200, { dashboard: affiliateDashboard(a) });
+      }
+      if (route === '/api/affiliate/payouts' && req.method === 'POST') {
+        const a = affiliateSession(req);
+        if (!a) return json(res, 401, { error: 'Sign in to your affiliate dashboard.' });
+        const csrf = req.headers['x-forge-csrf']; const csrfData = typeof csrf === 'string' && csrf.length < 2048 ? affiliateAuth.verified({ headers: { cookie: `forge_admin=${csrf}` } }, 'forge_admin', 'csrf') : null;
+        if (!csrfData || csrfData.user !== 'affiliate') return json(res, 403, { error: 'Your session changed. Refresh and try again.' });
+        const { id } = await read(req);
+        const payout = state.payouts.find(p => p.id === id && p.affiliateId === a.id);
+        if (!payout) return json(res, 404, { error: 'Payout not found.' });
+        if (payout.status !== 'paid') return json(res, 409, { error: 'FORGE has not marked this payout paid yet.' });
+        mutate(s => { const p = s.payouts.find(p => p.id === id); p.affiliateConfirmedAt = Date.now(); });
+        return json(res, 200, { dashboard: affiliateDashboard(a) });
+      }
       if (route === '/api/payouts' && req.method === 'POST') {
         if (!admin()) return; const input = await read(req);
-        try { const payout = recordPayout(state, input); save(); return json(res, 201, { payout }); }
+        try {
+          let payout; let order; let due;
+          if (input.orderId) {
+            order = state.orders.find(o => o.id === input.orderId && o.code === state.affiliates.find(a => a.id === input.affiliateId)?.code);
+            due = order && venmoDueForOrder(state, order);
+            if (!due) throw Error('Venmo payout reminder not found.');
+            if (due.status !== 'due') throw Error('This Venmo payout was already recorded.');
+            if (!/^venmo$/i.test(input.method || '')) throw Error('Choose Venmo as the payout method.');
+            if (cents(input.amount) !== due.amountCents) throw Error(`Send the exact order commission of $${(due.amountCents / 100).toFixed(2)}.`);
+          }
+          payout = recordPayout(state, input);
+          if (due) {
+            due.status = 'paid'; due.paidAt = payout.date; due.payoutId = payout.id;
+          }
+          save(); return json(res, 201, { payout });
+        }
         catch (e) { return json(res, 422, { error: e.message }); }
       }
       if (route === '/api/payouts/status' && req.method === 'POST') {
@@ -305,7 +392,7 @@ export function createServer(port = Number(process.env.PORT) || 4180, host = pro
       if (fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, 'index.html');
       if (!fs.existsSync(target)) { if (fs.existsSync(path.join(dist, 'index.html'))) target = path.join(dist, 'index.html'); else return json(res, 404, { error: 'Not found' }); }
       const stat = fs.statSync(target);
-      res.writeHead(200, { 'Content-Type': types[path.extname(target)] || 'application/octet-stream', 'Content-Length': stat.size, 'Cache-Control': target.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache' });
+      res.writeHead(200, { 'Content-Type': types[path.extname(target)] || 'application/octet-stream', 'Content-Length': stat.size, 'Cache-Control': target.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache', ...(path.basename(target) === 'sw.js' ? { 'Service-Worker-Allowed': '/' } : {}) });
       if (req.method === 'HEAD') return res.end();
       fs.createReadStream(target).pipe(res);
     } catch (e) { json(res, 400, { error: e.message }); }

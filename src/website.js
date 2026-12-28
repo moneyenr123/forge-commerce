@@ -56,7 +56,7 @@ export function normalizeSettings(settings) {
   parcel.weightOz = Number.isFinite(Number(parcel.weightOz)) && Number(parcel.weightOz) > 0 ? Number(parcel.weightOz) : 12;
   if (parcel.street1 && parcel.city && parcel.state && parcel.zip) parcel.street1 = clean(parcel.street1, 100); else parcel.street1 = '1 Test Street';
   parcel.city = clean(parcel.city, 80) || 'Monroe'; parcel.state = clean(parcel.state, 2).toUpperCase() || 'CT'; parcel.zip = clean(parcel.zip, 10) || '06468';
-  return { ...settings, ...w, integrations, parcel, announcement: w.announcements.find(a => a.enabled && a.text)?.text || w.announcements[0]?.text || '' };
+  return { ...settings, ...w, integrations, parcel, affiliateVenmo: clean(settings.affiliateVenmo, 31) || '@Matthew-Lanziero', announcement: w.announcements.find(a => a.enabled && a.text)?.text || w.announcements[0]?.text || '' };
 }
 export function previewSettings(settings, draft) {
   return normalizeSettings({ ...settings, ...draft, theme: draft.theme, colors: draft.colors, logos: draft.logos, announcements: draft.announcements, sections: draft.sections, announcementSeconds: draft.announcementSeconds });

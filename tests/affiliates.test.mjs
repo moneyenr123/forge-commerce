@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seed, placeOrder, removeAffiliate } from '../src/engine.js';
-import { inviteAffiliate, setAffiliateStatus, recordPayout, setPayoutStatus, affiliateSummary, affiliateInviteEmail, normalizeAffiliates } from '../src/affiliates.js';
+import { inviteAffiliate, setAffiliateStatus, recordPayout, setPayoutStatus, affiliateSummary, affiliateInviteEmail, normalizeAffiliates, venmoHandle, venmoPaymentUrl, queueVenmoDue } from '../src/affiliates.js';
 import { createPayments } from '../src/payments.js';
 import { createProviders } from '../src/providers.js';
 
@@ -9,7 +9,7 @@ const response = data => ({ ok: true, status: 200, text: async () => JSON.string
 const fixture = () => {
   const state = seed(); normalizeAffiliates(state);
   const calls = [];
-  const providers = createProviders({ RESEND_API_KEY: 're_fixture' }, async (url, options) => { calls.push({ url, body: JSON.parse(options.body), key: options.headers['Idempotency-Key'] }); return response({ id: 'email_1' }); });
+  const providers = createProviders({ RESEND_API_KEY: 're_fixture', FORGE_PUBLIC_URL: 'https://forgehaircare.store' }, async (url, options) => { calls.push({ url, body: JSON.parse(options.body), key: options.headers['Idempotency-Key'] }); return response({ id: 'email_1' }); });
   const payments = createPayments({ getState: () => state, mutate: fn => fn(state), providers, auth: {}, publicOrder: o => o });
   return { state, calls, providers, payments };
 };
@@ -29,6 +29,51 @@ test('invitation creates a unique code and sends an escaped Resend message with 
   assert.match(message.html, /Maya &lt;Reviewer&gt;/); assert.match(message.text, /https:\/\/forgehaircare\.store\/\?ref=MAYA15/);
   await payments.inviteAffiliate(a, message); await payments.inviteAffiliate(a, message);
   assert.equal(calls.length, 1); assert.equal(calls[0].key, 'forge-affiliate-invite-' + a.id); assert.deepEqual(calls[0].body.to, ['maya@example.com']); assert.equal(a.invite.status, 'sent');
+  assert.match(message.text, /dashboard: https:\/\/forgehaircare\.store\/affiliate/);
+  assert.match(message.text, /Venmo/); assert.doesNotMatch(message.text, /Stripe/);
+});
+
+test('paid referred orders email the owner a Venmo reminder once; sending it is not a payout', async () => {
+  const { state, calls, payments } = fixture(); const a = invite(state); const o = order(state);
+  assert.equal(calls.length, 0);
+  await payments.confirm(o.id, paid(o, state));
+  const due = state.venmoDue[0];
+  assert.equal(due.amountCents, Math.round(o.subtotal * .2)); assert.equal(due.status, 'due'); assert.equal(due.notification.status, 'sent');
+  assert.equal(affiliateSummary(state, a).paid, 0); assert.equal(affiliateSummary(state, a).due, due.amountCents);
+  const reminder = calls.find(c => c.key === 'forge-venmo-due-' + o.id);
+  assert.deepEqual(reminder.body.to, ['forgehaircare@gmail.com']);
+  assert.match(reminder.body.subject, /\$2\.20.*Maya Reviewer.*MAYA15/);
+  assert.match(reminder.body.text, /Send \$2\.20 on Venmo to Maya Reviewer \(@Matthew-Lanziero\)/);
+  assert.match(reminder.body.text, /https:\/\/venmo\.com\/u\/Matthew-Lanziero\?txn=pay&amount=2\.20&note=FORGE%20MAYA15%20%23100/);
+  assert.match(reminder.body.text, /has not sent the money/);
+  await payments.confirm(o.id, paid(o, state)); await payments.reconcile(o);
+  assert.equal(calls.filter(c => c.key === 'forge-venmo-due-' + o.id).length, 1);
+  recordPayout(state, { affiliateId: a.id, amount: '2.20', method: 'Venmo', reference: 'Venmo · @Matthew-Lanziero' });
+  await payments.reconcile(o); assert.equal(calls.filter(c => c.key === 'forge-venmo-due-' + o.id).length, 1);
+});
+
+test('Venmo reminder is retried after a failed send and validates the owner handle', async () => {
+  const { state, calls, providers, payments } = fixture(); invite(state); const o = order(state);
+  const send = providers.sendVenmoDue; let fail = true; let attempts = 0;
+  providers.sendVenmoDue = async args => { attempts++; if (fail) { fail = false; throw Error('Resend unavailable'); } return send(args); };
+  await payments.confirm(o.id, paid(o, state));
+  assert.equal(state.venmoDue[0].notification.status, 'failed'); assert.equal(attempts, 1);
+  await payments.reconcile(o);
+  assert.equal(state.venmoDue[0].notification.status, 'sent'); assert.equal(attempts, 2);
+  assert.equal(calls.filter(c => c.key === 'forge-venmo-due-' + o.id).length, 1);
+  assert.equal(venmoHandle('@maya_15'), '@maya_15'); assert.equal(venmoHandle(' maya-15 '), '@maya-15');
+  assert.throws(() => venmoHandle('https://venmo.com/evil'), /Venmo username/);
+  state.settings.affiliateVenmo = '@maya_15';
+  const second = order(state); await payments.confirm(second.id, paid(second, state));
+  assert.match(calls.at(-1).body.text, /venmo\.com\/u\/maya_15/);
+  assert.equal(venmoPaymentUrl('@maya_15', 960, 'FORGE MAYA15 #100').includes('amount=9.60'), true);
+});
+
+test('non-referred or zero-commission orders do not generate Venmo reminders', () => {
+  const { state } = fixture(); const a = invite(state); a.commission = 0; const o = order(state);
+  assert.equal(queueVenmoDue(state, o), null); assert.equal(state.venmoDue.length, 0);
+  assert.equal(queueVenmoDue(state, { ...o, paymentStatus: 'pending' }), null);
+  a.commission = 20; assert.equal(queueVenmoDue(state, { ...o, paymentStatus: 'paid' }).status, 'due');
 });
 
 test('paid orders accrue commission once; pending checkouts do not; pause disables the code', async () => {

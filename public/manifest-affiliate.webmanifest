@@ -1,0 +1,17 @@
+{
+  "id": "/affiliate",
+  "name": "FORGE Affiliate Studio",
+  "short_name": "FORGE Affiliates",
+  "description": "Track your FORGE referral code, orders, commission and Venmo payouts.",
+  "start_url": "/affiliate",
+  "scope": "/affiliate",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0b0b0b",
+  "background_color": "#0b0b0b",
+  "icons": [
+    { "src": "/forge/pwa/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/forge/pwa/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/forge/pwa/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

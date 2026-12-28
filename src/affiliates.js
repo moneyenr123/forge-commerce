@@ -4,6 +4,17 @@ import { emailAddress } from './commerce.js';
 
 export const AFFILIATE_STATUS = ['invited', 'active', 'paused'];
 export const PAYOUT_STATUS = ['due', 'processing', 'paid', 'failed'];
+export const DEFAULT_VENMO_HANDLE = '@Matthew-Lanziero';
+export const venmoDueId = orderId => 'venmo_due_' + orderId;
+export const venmoHandle = value => {
+  const handle = String(value || '').trim().replace(/^@+/, '');
+  if (!/^[A-Za-z0-9_-]{1,30}$/.test(handle)) throw Error('Enter your Venmo username (letters, numbers, hyphens or underscores).');
+  return '@' + handle;
+};
+export const venmoProfileUrl = handle => 'https://venmo.com/u/' + venmoHandle(handle).slice(1);
+export const venmoPaymentUrl = (handle, amountCents, note) => `${venmoProfileUrl(handle)}?txn=pay&amount=${(amountCents / 100).toFixed(2)}&note=${encodeURIComponent(note)}`;
+export const venmoDueForOrder = (state, order) => (state.venmoDue || []).find(d => d.orderId === order.id && d.affiliateId === affiliateForCode(state, order.code)?.affiliate.id);
+export const venmoCommission = (order, affiliate) => Math.round(order.subtotal * affiliate.commission / 100);
 const cents = value => Math.round(Number(value) * 100);
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const percent = value => Number.isFinite(Number(value)) && Number(value) > 0 && Number(value) <= 100;
@@ -20,6 +31,7 @@ export function normalizeAffiliates(state) {
     if (a.status === 'invited' && !a.invitedAt) a.invitedAt = Date.now();
     if (a.stripeAccountId) a.stripeAccountId = String(a.stripeAccountId).slice(0, 100);
   }
+  if (!Array.isArray(state.venmoDue)) state.venmoDue = [];
   return state;
 }
 
@@ -34,6 +46,34 @@ export function affiliateSummary(state, affiliate) {
   const paid = payouts.filter(p => p.status === 'paid').reduce((n, p) => n + p.amountCents, 0);
   const processing = payouts.filter(p => ['processing', 'failed'].includes(p.status)).reduce((n, p) => n + p.amountCents, 0);
   return { earned: affiliate.commissionCents, paid, processing, due: Math.max(0, affiliate.commissionCents - paid - processing) };
+}
+
+// A payment-due reminder is not a payment. Only the owner can mark a Venmo payout as sent.
+export function queueVenmoDue(state, order) {
+  if (!Array.isArray(state.venmoDue)) state.venmoDue = [];
+  if (order.paymentProvider !== 'stripe' || order.paymentStatus !== 'paid') return null;
+  const referral = affiliateForCode(state, order.code);
+  if (!referral) return null;
+  const existing = venmoDueForOrder(state, order);
+  if (existing) return existing;
+  const amountCents = venmoCommission(order, referral.affiliate);
+  if (amountCents <= 0) return null;
+  const due = { id: venmoDueId(order.id), orderId: order.id, affiliateId: referral.affiliate.id, amountCents, status: 'due', date: Date.now() };
+  state.venmoDue.unshift(due);
+  return due;
+}
+
+export function venmoDueEmail({ due, order, affiliate, state, origin, replyTo }) {
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const amount = (due.amountCents / 100).toFixed(2);
+  const handle = venmoHandle(state.settings.affiliateVenmo || DEFAULT_VENMO_HANDLE);
+  const note = `FORGE ${affiliate.code} #${order.number}`;
+  const url = venmoPaymentUrl(handle, due.amountCents, note);
+  const dashboard = `${origin}/affiliate`;
+  const subject = `Venmo payout due: $${amount} to ${affiliate.name} · ${affiliate.code}`;
+  const text = [`FORGE order #${order.number} was paid with referral code ${affiliate.code}.`, '', `Send $${amount} on Venmo to ${affiliate.name} (${handle}).`, `Venmo payment link: ${url}`, `Payment note: ${note}`, '', `Commission: ${affiliate.commission}% of the $${(order.subtotal / 100).toFixed(2)} product subtotal, before the customer discount.`, 'This is a reminder only. Forge has not sent the money. After paying, mark the payout paid in Forge to update the ledger.', '', `Affiliate dashboard: ${dashboard}`, '', `Questions? Reply to ${replyTo}.`].join('\n');
+  const html = `<div style="background:#0a0a0a;color:#fafafa;padding:32px;font-family:Arial,sans-serif"><h1 style="letter-spacing:.08em">FORGE</h1><h2>Venmo payout due</h2><p>Order #${order.number} was paid with code <strong>${esc(affiliate.code)}</strong>.</p><p style="font-size:24px"><strong>Send $${amount} to ${esc(affiliate.name)}</strong><br>Venmo: ${esc(handle)}</p><p><a style="color:#fff" href="${esc(url)}">Open Venmo with the amount and note</a></p><p>Commission: ${affiliate.commission}% of the $${(order.subtotal / 100).toFixed(2)} product subtotal, before the customer discount.</p><p>This is a reminder only. Forge has not sent the money. After paying, mark the payout paid in Forge to update the ledger.</p><p><a style="color:#fff" href="${esc(dashboard)}">Open the affiliate dashboard</a></p></div>`;
+  return { from: origin.from, to: [origin.owner], reply_to: replyTo, subject, html, text };
 }
 
 export function inviteAffiliate(state, input) {
@@ -88,9 +128,10 @@ export function setPayoutStatus(state, id, status) {
 
 export function affiliateInviteEmail({ affiliate, state, origin, replyTo }) {
   const url = `${origin}/?ref=${encodeURIComponent(affiliate.code)}`;
+  const dashboard = `${origin}/affiliate`;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const subject = `You're invited to the FORGE affiliate program`;
-  const text = [`Hi ${affiliate.name},`, '', `You're invited to share FORGE Men's Hair Care with your audience.`, '', `Your referral code: ${affiliate.code}`, `Your audience gets ${affiliate.customerShare}% off with your code.`, `You earn ${affiliate.commission}% commission on the product subtotal of each paid order, before the customer discount.`, '', 'Refunds reduce the eligible subtotal. Commission is earned when payment is confirmed, not when a checkout is started. After you complete Stripe Connect onboarding, each paid order automatically sends your commission to your Stripe balance. Stripe then pays out to your bank on its payout schedule.', '', ...(origin.onboardingUrl ? [`Set up payouts with Stripe: ${origin.onboardingUrl}`, ''] : []), `Share link: ${url}`, '', `Questions? Reply to ${replyTo}.`, '', state.settings.storeName].join('\n');
-  const html = `<div style="background:#0a0a0a;color:#fafafa;padding:32px;font-family:Arial,sans-serif"><h1 style="letter-spacing:.08em">FORGE</h1><h2>You're invited to our affiliate program</h2><p>Hi ${esc(affiliate.name)}, share FORGE Men's Hair Care with your audience.</p><p>Your referral code: <strong>${esc(affiliate.code)}</strong><br>Your audience gets ${affiliate.customerShare}% off with your code.<br>You earn ${affiliate.commission}% commission on the product subtotal of each paid order, before the customer discount.</p><p>Refunds reduce the eligible subtotal. Commission is earned when payment is confirmed, not when a checkout is started. After you complete Stripe Connect onboarding, each paid order automatically sends your commission to your Stripe balance. Stripe then pays out to your bank on its payout schedule.</p>${origin.onboardingUrl ? `<p><a style="color:#fff" href="${esc(origin.onboardingUrl)}">Set up payouts with Stripe</a></p>` : ''}<p><a style="color:#fff" href="${esc(url)}">Share your FORGE link</a></p><p>Questions? Reply to ${esc(replyTo)}.</p></div>`;
+  const text = [`Hi ${affiliate.name},`, '', `You're invited to share FORGE Men's Hair Care with your audience.`, '', `Your referral code: ${affiliate.code}`, `Your audience gets ${affiliate.customerShare}% off with your code.`, `You earn ${affiliate.commission}% commission on the product subtotal of each paid order, before the customer discount.`, '', 'Refunds reduce the eligible subtotal. Commission is earned when payment is confirmed, not when a checkout is started. FORGE sends your commission by Venmo. Sign in to your private affiliate dashboard with your email to see your referral link, paid orders, commission and payout history. You can install it as an app on your phone or computer.', '', `Affiliate dashboard: ${dashboard}`, `Share link: ${url}`, '', `Questions? Reply to ${replyTo}.`, '', state.settings.storeName].join('\n');
+  const html = `<div style="background:#0a0a0a;color:#fafafa;padding:32px;font-family:Arial,sans-serif"><h1 style="letter-spacing:.08em">FORGE</h1><h2>You're invited to our affiliate program</h2><p>Hi ${esc(affiliate.name)}, share FORGE Men's Hair Care with your audience.</p><p>Your referral code: <strong>${esc(affiliate.code)}</strong><br>Your audience gets ${affiliate.customerShare}% off with your code.<br>You earn ${affiliate.commission}% commission on the product subtotal of each paid order, before the customer discount.</p><p>Refunds reduce the eligible subtotal. Commission is earned when payment is confirmed, not when a checkout is started. FORGE sends your commission by Venmo. Sign in to your private affiliate dashboard with your email to see your referral link, paid orders, commission and payout history. You can install it as an app on your phone or computer.</p><p><a style="color:#fff" href="${esc(dashboard)}">Open your affiliate dashboard</a></p><p><a style="color:#fff" href="${esc(url)}">Share your FORGE link</a></p><p>Questions? Reply to ${esc(replyTo)}.</p></div>`;
   return { from: origin.from, to: [affiliate.email], reply_to: replyTo, subject, html, text };
 }

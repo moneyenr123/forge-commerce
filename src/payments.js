@@ -1,7 +1,7 @@
 // Payment state transitions are idempotent; provider calls happen outside state mutations.
 import { uid } from './engine.js';
 import { orderStatus } from './commerce.js';
-import { affiliateForCode, affiliateSummary, normalizeAffiliates, payoutIdForOrder } from './affiliates.js';
+import { affiliateForCode, affiliateSummary, normalizeAffiliates, payoutIdForOrder, queueVenmoDue, venmoDueForOrder } from './affiliates.js';
 
 export function createPayments({ getState, mutate, providers, auth, publicOrder }) {
   const pending = new Map();
@@ -96,6 +96,22 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
       }
     });
   }
+  async function notifyVenmoDue(orderId) {
+    const order = getState().orders.find(o => o.id === orderId);
+    const due = order && venmoDueForOrder(getState(), order);
+    if (!due || due.notification?.status === 'sent') return;
+    await once(orderId, 'email-venmo-due-' + (due.notification?.attempts || 0), async () => {
+      mutate(s => { const d = s.venmoDue.find(d => d.id === due.id); if (d) d.notification = { ...d.notification, status: 'sending', attempts: (d.notification?.attempts || 0) + 1 }; });
+      try {
+        const affiliate = getState().affiliates.find(a => a.id === due.affiliateId);
+        const messageId = await providers.sendVenmoDue({ due, order, affiliate, state: getState(), origin: providers.origin || {}, replyTo: providers.replyTo || '' });
+        mutate(s => { const d = s.venmoDue.find(d => d.id === due.id); if (d) d.notification = { status: 'sent', messageId, date: Date.now() }; });
+      } catch (e) {
+        mutate(s => { const d = s.venmoDue.find(d => d.id === due.id); if (d) d.notification = { status: 'failed', error: e.message, date: Date.now() }; });
+        throw e;
+      }
+    });
+  }
   async function confirm(orderId, session) {
     if (!session || session.payment_status !== 'paid' || session.mode !== 'payment' || session.currency?.toLowerCase() !== 'usd' || Number(session.amount_total) !== getState().orders.find(o => o.id === orderId)?.total || session.metadata?.order_id !== orderId || session.client_reference_id !== orderId || !String(session.payment_intent?.id || session.payment_intent || '').startsWith('pi_')) return false;
     const paymentIntentId = String(session.payment_intent?.id || session.payment_intent);
@@ -110,6 +126,7 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
         const customer = s.customers.find(c => c.id === o.customerId);
         if (customer) { customer.orders++; customer.spent += o.total; }
         if (o.discountId) { const d = s.discounts.find(d => d.id === o.discountId); if (d) { d.used++; const referral = affiliateForCode(s, d.code); if (referral) { const a = referral.affiliate; a.orders++; a.commissionCents += Math.round(o.subtotal * a.commission / 100); } } }
+        queueVenmoDue(s, o);
         s.events.unshift({ id: uid('event'), date: Date.now(), type: 'order_paid', orderId: o.id, cents: o.total });
       }
       // A Stripe refund can arrive before the delayed payment webhook. Never re-open a refunded order.
@@ -118,6 +135,7 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
     });
     // The email is retried on receipt refresh and webhook redelivery if Resend is unavailable.
     try { await notify(orderId, 'confirmed'); } catch (e) { console.error('Confirmation email pending', e.message); }
+    try { await notifyVenmoDue(orderId); } catch (e) { console.error('Venmo payout reminder pending', e.message); }
     await autoTransfer(orderId, session);
     return true;
   }
@@ -131,6 +149,7 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
       try { await notify(order.id, 'confirmed'); } catch (e) { console.error('Confirmation email pending', e.message); }
     }
     if (order.paymentStatus === 'paid') {
+      try { await notifyVenmoDue(order.id); } catch (e) { console.error('Venmo payout reminder pending', e.message); }
       const referral = affiliateForCode(getState(), order.code);
       const payout = getState().payouts.find(p => p.id === payoutIdForOrder(order.id));
       if (referral?.affiliate.stripeAccountId && (!payout || payout.status === 'failed')) {
@@ -173,14 +192,23 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
             if (restock) for (const item of o.items) for (const c of item.components.length ? item.components : [{ productId: item.productId, quantity: 1 }]) {
               const p = s.products.find(p => p.id === c.productId); if (p) p.stock += c.quantity * item.quantity;
             }
+            const priorStatus = o.paymentStatus;
             o.paymentStatus = previous + r.amount === o.total ? 'refunded' : 'partially_refunded';
             o.status = orderStatus(o);
+            const due = venmoDueForOrder(s, o);
+            if (due && due.status === 'due') {
+              const referral = affiliateForCode(s, o.code);
+              const amountCents = Math.round(Math.max(0, o.subtotal - (o.discount || 0) * (previous + r.amount) / o.total) * referral.affiliate.commission / 100);
+              due.amountCents = amountCents;
+              if (priorStatus === 'paid' && amountCents !== Math.round(o.subtotal * referral.affiliate.commission / 100)) due.notification = { status: 'pending', reason: 'refund' };
+            }
             event(o, 'Stripe refund confirmed', r.id + ' · ' + (r.amount / 100).toFixed(2) + ' USD');
             s.events.unshift({ id: uid('event'), date: Date.now(), type: 'refund', orderId: o.id, cents: -r.amount });
           });
         }
       }
     });
+    if (order.paymentStatus === 'paid') { try { await notifyVenmoDue(order.id); } catch (e) { console.error('Venmo payout reminder pending', e.message); } }
     return { status: 200, data: { received: true } };
   }
   async function refund(orderId, amountCents, restock) {
@@ -258,5 +286,5 @@ export function createPayments({ getState, mutate, providers, auth, publicOrder 
       return getState().payouts.find(p => p.id === id);
     });
   }
-  return { reconcile, webhook, refund, notify, confirm, inviteAffiliate, payout, autoTransfer };
+  return { reconcile, webhook, refund, notify, notifyVenmoDue, confirm, inviteAffiliate, payout, autoTransfer };
 }

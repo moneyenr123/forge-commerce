@@ -4,6 +4,7 @@ import { api, authRequest, clearStore, loadPublicState, useRoute } from './api.j
 import { website } from './website.js';
 import Storefront from './Storefront.jsx';
 import Admin from './Admin.jsx';
+import Affiliate from './Affiliate.jsx';
 import './forge.css';
 import './meridian.css';
 import './editor.css';
@@ -22,15 +23,20 @@ function AdminStore() {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3200); return () => clearTimeout(t); }, [toast]);
   if (error) return <div className="mer-admin mer-gate"><p role="alert">{error}</p><a href="/admin">Try signing in again</a></div>;
   if (!state) return <div className="mer-admin mer-gate"><p>Loading admin…</p></div>;
-  return <Admin state={state} setState={setState} toast={(message, type = '') => setToast({ message, type, id: Date.now() })} />;
+  const reload = async () => { const data = await api('/api/state'); setState(data); return data; };
+  return <Admin state={state} setState={setState} reload={reload} toast={(message, type = '') => setToast({ message, type, id: Date.now() })} />;
 }
 function App() {
-  const r = useRoute(); const isAdmin = r === '/admin' || r.startsWith('/admin/'); const [state, setState] = useState(null); const [toast, setToast] = useState(null); const [hydrated, setHydrated] = useState(false);
-  useEffect(() => { let active = true; setHydrated(false); setState(null); clearStore(); if (!isAdmin) loadPublicState().then(data => { if (active) { setState(data); setHydrated(true); } }); return () => { active = false; }; }, [isAdmin]);
+  const r = useRoute(); const isAdmin = r === '/admin' || r.startsWith('/admin/'); const isAffiliate = r === '/affiliate' || r.startsWith('/affiliate/'); const [state, setState] = useState(null); const [toast, setToast] = useState(null); const [hydrated, setHydrated] = useState(false);
+  useEffect(() => { let active = true; setHydrated(false); setState(null); clearStore(); if (!isAdmin && !isAffiliate) loadPublicState().then(data => { if (active) { setState(data); setHydrated(true); } }); return () => { active = false; }; }, [isAdmin, isAffiliate]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3200); return () => clearTimeout(t); }, [toast]);
-  useEffect(() => { if (!state) return; const p = state.products.find(p => p.handle === r.split('/')[2]); document.title = isAdmin ? 'Forge Commerce · FORGE' : r === '/' ? "FORGE Men's Hair Care" : (p?.title || (r === '/collections/all' ? 'Products' : r === '/checkout' ? 'Checkout' : r.startsWith('/policies/') ? 'FORGE · Policies' : 'FORGE Men\'s Hair Care')); document.documentElement.lang = 'en'; }, [r, state, isAdmin]);
+  useEffect(() => { if (isAffiliate) { document.title = 'Affiliate dashboard · FORGE'; return; } if (!state) return; const p = state.products.find(p => p.handle === r.split('/')[2]); document.title = isAdmin ? 'Forge Commerce · FORGE' : r === '/' ? "FORGE Men's Hair Care" : (p?.title || (r === '/collections/all' ? 'Products' : r === '/checkout' ? 'Checkout' : r.startsWith('/policies/') ? 'FORGE · Policies' : 'FORGE Men\'s Hair Care')); document.documentElement.lang = 'en'; }, [r, state, isAdmin, isAffiliate]);
+  useEffect(() => {
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(e => console.error('FORGE app setup pending', e.message));
+  }, []);
   useEffect(() => { if (!state) return; const icon = website(state.settings).logos.icon; let link = document.querySelector('link[rel="icon"]'); if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); } link.href = icon; }, [state]);
   if (isAdmin) return <AdminGate />;
+  if (isAffiliate) return <Affiliate />;
   if (!state || !hydrated) return <div style={{ padding: 40, color: '#eee' }}>Loading FORGE…</div>;
   const notify = (message, type = '') => setToast({ message, type, id: Date.now() });
   return <><Storefront state={state} setState={setState} toast={notify} />{toast && <div className={'toast ' + toast.type} role="status" key={toast.id}>{toast.message}</div>}</>;
